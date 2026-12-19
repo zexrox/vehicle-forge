@@ -1,5 +1,6 @@
 """Optional deployment for a private, isolated 1.0.2.1 development copy."""
 import hashlib,os,subprocess,sys,tempfile,zlib
+from contextlib import ExitStack
 from pathlib import Path
 from reference_data import stock_ids, environment
 from project import HOME,load,save
@@ -22,38 +23,45 @@ def stage(key=runners.REFERENCE):
     archive=runners.isolated_archive(cfg["privateArchive"],environment(HOME)["archive"])
     if not target.is_relative_to(root/"data") or target.name!="vise_addons":
         raise ValueError("Unsafe startup resource provider path")
-    with locked():
+    with locked(), ExitStack() as staging:
+        if runners.archive_in_use(archive,key):
+            raise ValueError("A separate private game copy is required")
         idle(cfg)
         refresh(base)
-        work=Path(tempfile.mkdtemp(dir=target.parent,prefix=".vehicles-"))
+        # Only the scratch directory belongs to this attempt. Keep restore-* for recovery.
+        work=Path(staging.enter_context(tempfile.TemporaryDirectory(dir=target.parent,prefix=".vehicles-")))
         checksum=compile_set(work,base)
         idle(cfg)
         backup=Path(tempfile.mkdtemp(dir=HOME,prefix="restore-"))
-        with archive.open("r+b") as f:
+        with archive.open("r+b") as f, ExitStack() as rollback:
             f.seek(ENTRY)
             previous=f.read(STORED)
-            if hashlib.sha256(zlib.decompress(previous)).hexdigest()!=cfg["lastBody"]:
+            if len(previous)!=STORED or hashlib.sha256(zlib.decompress(previous)).hexdigest()!=cfg["lastBody"]:
                 raise ValueError("Unknown private host state")
             (backup/"previous.deflate").write_bytes(previous)
             save(backup/"profile.json",cfg)
             new=(work/"startup.deflate").read_bytes()
-            if target.exists():target.rename(backup/"provider")
-            try:
-                work.rename(target)
-                if new!=previous:
-                    f.seek(ENTRY)
-                    f.write(new)
-                    f.flush()
-                    os.fsync(f.fileno())
+            if len(new)!=STORED:raise ValueError("Invalid startup resource size")
+
+            def write_payload(payload):
                 f.seek(ENTRY)
-                if f.read(STORED)!=new:raise IOError("Private readback failed")
-                save(path,dict(cfg,lastBody=checksum))
-            except Exception:
-                f.seek(ENTRY)
-                f.write(previous)
-                if target.exists():target.rename(work)
-                if (backup/"provider").exists():(backup/"provider").rename(target)
-                raise
+                f.write(payload)
+                f.flush()
+                os.fsync(f.fileno())
+
+            # Undo completed moves in reverse order even if another rollback step fails.
+            if target.exists():
+                prior=target.rename(backup/"provider")
+                rollback.callback(prior.rename,target)
+            work.rename(target)
+            rollback.callback(target.rename,work)
+            if new!=previous:
+                rollback.callback(write_payload,previous)
+                write_payload(new)
+            f.seek(ENTRY)
+            if f.read(STORED)!=new:raise IOError("Private readback failed")
+            save(path,dict(cfg,lastBody=checksum))
+            rollback.pop_all()
     return backup
 
 if __name__=="__main__":print(stage())
