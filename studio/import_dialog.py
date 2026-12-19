@@ -35,9 +35,8 @@ def diagnostics(ui, fresh=False):
     estimate=" × ".join("%.2f"%v for v in dims.get("estimated_dimensions",[]))
     layout.addWidget(QLabel(f'{ui.p["name"]}    /    {data.get("geometry",{}).get("triangles",0):,} triangles'
                             f'    /    {len(data.get("materials",[]))} materials    /    {len(data.get("wheels",{}))} hubs'))
-    layout.addWidget(QLabel("Phoenix axle fit: "+str(dims.get("score","unknown"))+
-                            " / 100    ·    Estimated W × H × L: "+(estimate+" m" if estimate else "unavailable")+
-                            "    ·    No other verified profile"))
+    layout.addWidget(QLabel(ui.p["template"].title()+" axle fit  "+str(dims.get("score","unknown"))+
+                            " / 100    ·    Estimated W × H × L  "+(estimate+" m" if estimate else "unavailable")))
     info=QLabel("Source inspection only. Native appearance, collisions and driving still require in-game checks.")
     info.setWordWrap(True)
     layout.addWidget(info)

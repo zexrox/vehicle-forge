@@ -76,7 +76,9 @@ class LocalPackages(unittest.TestCase):
             name="test"+k if k!="startup.body" else k
             (root/name).write_bytes(b"fixture")
             files[name]=project.digest(root/name)
-        item=dict(modelId="test",modelHash=project.model_hash("test"),startupBody=files.pop("startup.body"),
+        item=dict(build="1.0.2.1",version=1,donor="phoenix",
+                  componentCatalog=dict(profile="phoenix",binding="startup",variants=1),
+                  modelId="test",modelHash=project.model_hash("test"),startupBody=files.pop("startup.body"),
                   files=files,identity=dict(manufacturer="Example",name="A",version="1.0.0"))
         save(root/"package.json",item)
         library.publish("test",root)

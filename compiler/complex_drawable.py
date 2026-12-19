@@ -1,4 +1,4 @@
-"""Compile a transformed static scene into the vehicle's main drawable with rigid wheel bindings."""
+"""Compile a transformed scene with rigid wheel and optional panel bindings."""
 import math
 import struct
 from glb_geometry import primitive_streams
@@ -10,7 +10,7 @@ from vertex_attributes import normal_word, tangent_word, encode_uv
 from vehicle_glass import bind_windows, read_windows, write_windows
 
 
-def scene_instances(doc, config, reference, *, placement_only=False):
+def scene_nodes(doc, config):
     nodes=doc["nodes"]
     wheelmap={}
     for corner,spec in config["wheels"].items():
@@ -19,7 +19,11 @@ def scene_instances(doc, config, reference, *, placement_only=False):
     wheel_meshes=set(config.get("wheel_meshes",[])) if native else set()
     anchors={}
     instances=[]
+    active=set()
     def visit(i,parent,corner=None):
+        if i in active:
+            raise ValueError("Cycle in scene graph")
+        active.add(i)
         n=nodes[i]
         matrix=compose(parent,affine(n))
         if n.get("name") in wheelmap:
@@ -30,10 +34,16 @@ def scene_instances(doc, config, reference, *, placement_only=False):
                 anchors[key]=point(matrix,center)
                 if key not in config.get("anchor_only",[]):corner=key
         if "mesh" in n and n.get("name") not in wheel_meshes and i not in config.get("ground_planes",[]):
-            instances.append((n["mesh"],matrix,corner))
+            instances.append((i,matrix,corner))
         for child in n.get("children",[]):visit(child,matrix,corner)
+        active.remove(i)
     orientation=affine({"rotation":config["orientation"]})
     for i in doc["scenes"][doc.get("scene",0)]["nodes"]:visit(i,orientation)
+    return instances,anchors
+
+
+def scene_instances(doc, config, reference, *, placement_only=False, with_nodes=False):
+    instances,anchors=scene_nodes(doc,config)
     mounts={m["bone"][6:]:m["centre"] for m in reference["wheel_mounts"]}
     target={k:(x,z,-y) for k,(x,y,z) in mounts.items() if k in anchors}
     def delta(mapping,axis,left,right):
@@ -46,7 +56,8 @@ def scene_instances(doc, config, reference, *, placement_only=False):
     translation=[sum(target[k][i]-anchors[k][i]*scale[i] for k in anchors)/4 for i in range(3)]
     placement=affine({"translation":translation,"scale":scale})
     if placement_only:return placement
-    return [(mesh,compose(placement,m),corner) for mesh,m,corner in instances]
+    return [(i if with_nodes else doc["nodes"][i]["mesh"],compose(placement,m),corner)
+            for i,m,corner in instances]
 
 
 def compatible_samplers(material, row):
@@ -104,19 +115,26 @@ def material_uv(material, streams):
                                      for u, v in streams[key]])
 
 
-def parts(doc,data,config,reference,grid):
+def parts(doc,data,config,reference,grid,*,panel_sections=None):
+    from panels import assignments, JOINTS
     bones={b["name"]:b["index"] for b in reference["drawable"]["skeleton"]}
     wheel_source = config.get("wheel_source", "imported")
     if wheel_source not in ("native", "imported"):
         raise ValueError(f"unknown wheel_source {wheel_source!r}")
-    for mesh,m,corner in scene_instances(doc,config,reference):
+    instances=scene_instances(doc,config,reference,with_nodes=True)
+    selected=assignments(doc,config,instances)
+    section=0
+    for node,m,corner in instances:
         if corner and wheel_source == "native":
             continue
         columns=list(zip(*(r[:3] for r in m[:3])))
         cof=[cross(columns[(i+1)%3],columns[(i+2)%3]) for i in range(3)]
         det=sum(x*y for x,y in zip(columns[0],cof[0]))
         if abs(det)<1e-12:raise ValueError("singular scene transform")
-        for prim in doc["meshes"][mesh]["primitives"]:
+        mesh=doc["meshes"][doc["nodes"][node]["mesh"]]
+        indices=mesh.get("_source_primitives",range(len(mesh["primitives"])))
+        for index,prim in zip(indices,mesh["primitives"],strict=True):
+            role=selected.get((node,index))
             positions,normals,_,uv,ix=primitive_streams(doc,data,prim)
             if "material" in prim:
                 uv=material_uv(doc["materials"][prim["material"]],uv)
@@ -136,6 +154,12 @@ def parts(doc,data,config,reference,grid):
                 ix=[v for j in range(0,len(ix),3) for face in [tuple(remap[k] for k in ix[j:j+3])]
                     if len(set(face))==3 for v in face]
             binding = "wheel_"+corner if corner else "chassis"
+            if role:
+                binding=JOINTS[role]
+                if binding not in bones:
+                    raise ValueError(f"{role} needs joint {binding}")
+                if not ix:
+                    raise ValueError(f"{role} primitive {index} disappeared at LOD grid {grid}")
             if corner:
                 component = config["wheels"][corner].get("material_bones", {}).get(str(prim["material"]))
                 if component is not None:
@@ -143,6 +167,9 @@ def parts(doc,data,config,reference,grid):
             for at in range(0,len(ix),65535):
                 batch=ix[at:at+65535];used=list(dict.fromkeys(batch))
                 local={old:new for new,old in enumerate(used)}
+                if role and panel_sections is not None:
+                    panel_sections.setdefault(role,[]).append(section)
+                section+=1
                 yield ([pts[i] for i in used],[ns[i] for i in used],
                        {k:[v[i] for i in used] for k,v in uv.items()},
                        [local[k] for k in batch],bones[binding],prim["material"])
@@ -151,6 +178,7 @@ def parts(doc,data,config,reference,grid):
 class DrawableWriter:
     def __init__(self,f,slot_base):
         self.f=f;self.slot_base=slot_base
+        self.deformation=None
         self.digests=set()
         self.level=f.ptr(f.draw+80)
         self.model=f.ptr(f.ptr(self.level))
@@ -188,6 +216,9 @@ class DrawableWriter:
             tangent.extend(struct.pack("<I",tangent_word(frame)))
         joint_width=max(self.channels[8][1],2 if bone>255 else 1)
         payload={0:packed,2:normal,11:tangent,8:bone.to_bytes(joint_width,"little")*count}
+        if self.deformation is not None:
+            from donor_deformation import transfer
+            payload[17]=transfer(self.deformation,bone,pts)
         promoted_uv=set()
         for k,slot in enumerate((3,4,14,15)):
             if slot in self.channels:
@@ -235,7 +266,7 @@ class DrawableWriter:
         g,b=self.geometry(pts,ns,uv,ix,bone)
         return VIRTUAL+g,self.slot_base+slot,b,bone
 
-    def level_data(self,sections):
+    def level_data(self,sections, *, include_root=False):
         f=self.f
         count=len(sections)
         if not 0<count<65536:raise ValueError("invalid geometry count")
@@ -245,7 +276,9 @@ class DrawableWriter:
         palette_count=struct.unpack_from("<H",f.v,self.geom+44)[0]
         if palette_count != self.skeleton_count or palette_count % 256 != f.v[model+48]:
             raise ValueError("unsupported reference skeleton palette")
-        masks=section_masks(section_bones,palette_count,f.v[model+49])
+        masks=b"".join(j if isinstance(j,bytes) else
+                       section_masks([j],palette_count,f.v[model+49],include_root=include_root)
+                       for j in section_bones)
         f.link(model+40,append(f.v,masks))
         f.link(model+8,append(f.v,struct.pack("<"+"Q"*count,*geometry)))
         struct.pack_into("<HH",f.v,model+16,count,count)
@@ -260,48 +293,89 @@ class DrawableWriter:
 
     def replace(self,doc,data,config,reference,grid):
         f=self.f
-        self.skeleton_count=len(reference["drawable"]["skeleton"])
+        skeleton=reference["drawable"]["skeleton"]
+        self.skeleton_count=len(skeleton)
+        self.panel_sections={}
+        self.hinges={}
+        donor=config.get("donor","phoenix")
+        preserve=config.get("retain_donor_windows",False)
+        if donor=="deviant" and not preserve:
+            raise ValueError("Deviant requires retained donor glass")
+        if config.get("panels"):
+            from panels import alignment, JOINTS, mapping, read_groups
+            joints=mapping(skeleton,read_groups(f,skeleton),donor)
         bones={b["name"]:b["index"] for b in reference["drawable"]["skeleton"]}
         windows=read_windows(f.v)
+        if preserve:
+            from donor_sections import retain
+            from donor_deformation import bindings
+            if self.channels.get(17,())[:3]!=(33,8,0x42):
+                raise ValueError("Unexpected donor deformation channel")
+            extra=retain(f,donor,windows,skeleton)
         self.window_slots={}
-        levels=0
+        bounds_by_level=[]
         for lod in range(4):
             at=f.draw+80+8*lod
             if struct.unpack_from("<Q",f.v,at)[0]:
                 # Each present native LOD owns its model list and buffer descriptors.
                 items=parts(doc,data,config,reference,grid)
-                sections,slots=bind_windows(items,f,self.slot_base,bones,windows,self.encode_section)
-                level,lo,hi,bounds=self.level_data(sections)
-                if levels and self.window_slots!=slots:
-                    raise ValueError("Inconsistent glass geometry across drawable levels")
+                if preserve:
+                    self.deformation=bindings(f,lod,donor,skeleton)
+                    encoded=[self.encode_section(item) for item in items]
+                    slots=dict.fromkeys(windows,len(encoded))
+                    encoded.extend(extra[lod])
+                else:
+                    encoded,slots=bind_windows(items,f,self.slot_base,bones,windows,self.encode_section)
+                level,lo,hi,bounds=self.level_data(encoded,include_root=preserve)
+                sections={}
+                if config.get("panels"):
+                    by_joint={bones[joint]:role for role,joint in JOINTS.items()}
+                    for index,(_,_,_,joint) in enumerate(encoded):
+                        if isinstance(joint,int) and joint in by_joint:
+                            sections.setdefault(by_joint[joint],[]).append(index)
+                    if sections.keys()!=config["panels"].keys():
+                        raise ValueError("Missing or unselected moving panels")
+                if bounds_by_level and (sections!=self.panel_sections or slots!=self.window_slots):
+                    raise ValueError("Inconsistent panel or glass assignments across drawable LODs")
+                self.panel_sections=sections
                 self.window_slots=slots
+                for role,ids in sections.items():
+                    pivot=joints[JOINTS[role]]["pivot"]
+                    self.hinges[role]=alignment(role,pivot,[bounds[i] for i in ids])
                 f.link(at,level)
-                levels+=1
+                bounds_by_level.append(bounds)
+        if not bounds_by_level:
+            raise ValueError("Missing drawable levels")
         write_windows(f.v,windows,self.window_slots)
         self.unmatched_windows=sorted(windows.keys()-self.window_slots.keys())
-        self.streaming_rows(bounds,levels)
+        self.streaming_rows(bounds_by_level)
+        lo=tuple(map(min,zip(*(a for level in bounds_by_level for a,b in level))))
+        hi=tuple(map(max,zip(*(b for level in bounds_by_level for a,b in level))))
         center=tuple((a+b)/2 for a,b in zip(lo,hi))
         struct.pack_into("<4f",f.v,f.draw+32,*center,math.dist(center,hi))
         struct.pack_into("<3f",f.v,f.draw+48,*lo);struct.pack_into("<3f",f.v,f.draw+64,*hi)
         return len(bounds)
 
 
-    def streaming_rows(self,bounds,levels):
+    def streaming_rows(self,bounds_by_level):
         # Version 3: level -> model -> geometry -> spatial texture-streaming elements.
         # Layout follows OpenRage geometry/cut and geometry_replace.
         f=self.f
         table=f.ptr(f.draw+176)
         if f.v[f.draw+184]!=3:
             raise ValueError("unrecognized drawable streaming table")
-        count=len(bounds)
+        levels=len(bounds_by_level)
+        count=len(bounds_by_level[0])
+        if any(len(level)!=count for level in bounds_by_level):
+            raise ValueError("Inconsistent section counts across streaming levels")
         density=bytes(f.v[f.ptr(table):f.ptr(table)+16])
         boxes=b"".join(struct.pack("<20f",*lo,0,*hi,0,1,0,0,0,0,1,0,0,0,0,1,0)
-                       for lo,hi in bounds)
+                       for bounds in bounds_by_level for lo,hi in bounds)
         def ranges(n,width):
             return b"".join(struct.pack("<HH",i*width,(i+1)*width) for i in range(n))
         n=count*levels
         for row,(raw,items) in enumerate(((density*n,4*n),(ranges(levels,1),levels),
-                (ranges(levels,count),levels),(ranges(n,1),n),(boxes*levels,n))):
+                (ranges(levels,count),levels),(ranges(n,1),n),(boxes,n))):
             field=table+16*row
             f.link(field,append(f.v,raw))
             struct.pack_into("<HHI",f.v,field+8,items,items,0)

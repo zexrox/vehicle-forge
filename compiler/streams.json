@@ -102,5 +102,103 @@
         "sha256": "7878d51d93e6dfc17b1d4aa948a9060a5c3dd1070f3a7256b8cb6b5c99f9f57b"
       }
     ]
+  },
+  "deviant.zft": {
+    "archive": "levels.rpf",
+    "streams": [
+      {
+        "offset": 72659345424,
+        "stored": 258428,
+        "decoded": 655360,
+        "sha256": "d0e8c605806ed5be634c9bdb9e9dc08622bb52e5943eebf8af61d83551157cfd"
+      },
+      {
+        "offset": 72659603856,
+        "stored": 3635,
+        "decoded": 11264,
+        "sha256": "84fb7c315088f87981026a91848b4dced85fd4a3d8ba999bfd4995b2984f058e"
+      },
+      {
+        "offset": 72659607504,
+        "stored": 78575,
+        "decoded": 196608,
+        "sha256": "bc205fad4f5c5d854077ac60afd63766a08c93ccfa121d6cf5598df691a5d1f8"
+      }
+    ]
+  },
+  "deviant_hi.zft": {
+    "archive": "levels.rpf",
+    "streams": [
+      {
+        "offset": 72665407504,
+        "stored": 105474,
+        "decoded": 327680,
+        "sha256": "b8d1d6bc105ee54cf9462b78a85dc236b763c3fe623d059e268cb4200872d8b4"
+      },
+      {
+        "offset": 72665512992,
+        "stored": 8703,
+        "decoded": 52976,
+        "sha256": "4ecf8ccba8eea8f1ba5aadff1f1fe89382803855626ebaa28b4ea0523a8cb34e"
+      },
+      {
+        "offset": 72665521696,
+        "stored": 4016162,
+        "decoded": 8126464,
+        "sha256": "04f431cf9b11162c4893ff456a17016d14f0ef6ef06a9544405ec186c3b2bb94"
+      },
+      {
+        "offset": 72669537872,
+        "stored": 7239,
+        "decoded": 12928,
+        "sha256": "058d6212bbb75370e26ff1ebd9e6471511a7c6e45f8b00f9425722135c26b124"
+      }
+    ]
+  },
+  "deviant_mid.zft": {
+    "archive": "levels.rpf",
+    "streams": [
+      {
+        "offset": 72673099792,
+        "stored": 112040,
+        "decoded": 393216,
+        "sha256": "619a41ff54a889a7ab5deb99313367d470ee3c3fbf2853766417bad08913577f"
+      },
+      {
+        "offset": 72673211840,
+        "stored": 9105,
+        "decoded": 43808,
+        "sha256": "b52816caf23262ceab98677241f937e7a9cdf114c472fc95443f7c2da6080ddc"
+      },
+      {
+        "offset": 72673220960,
+        "stored": 3398380,
+        "decoded": 6750208,
+        "sha256": "8b6d42f24db9c6a4cbdc4aa4506faf741382893d14b5f672bfb2242babda189b"
+      },
+      {
+        "offset": 72676619344,
+        "stored": 29528,
+        "decoded": 54384,
+        "sha256": "ae75b9ec814d59afec27b429d172c794e7181718ab666eb89b1ea1da722db752"
+      }
+    ]
+  },
+  "deviant-info.bin": {
+    "archive": "packs.rpf",
+    "streams": [
+      {
+        "offset": 170401808,
+        "stored": 2019,
+        "decoded": 131072,
+        "sha256": "894c4bc618abaceb3e50660e65d29563b52247b6f7d71b814aac31cb2c82596c"
+      },
+      {
+        "offset": 170403840,
+        "stored": 13707,
+        "decoded": 41952,
+        "sha256": "adc077e163c6908791739432eb5318679ff30fc03fb96a2381b4ab33f47ee573"
+      }
+    ]
   }
 }

@@ -10,15 +10,17 @@ from fragment_names import name_fields,drawable_name_field
 def identity(name):
     return mmh3.hash64(name.encode("ascii"),signed=False)[0]
 
-def info_resource(body,model):
+def info_resource(body,model,donor="phoenix"):
     rows=[(system(ptr),size) for kind,size,ptr in directory(body) if kind==0xf14244fd]
-    if len(rows)!=1 or rows[0][1]!=192 or u("Q",body,rows[0][0]+8)!=identity("phoenix"):
+    if len(rows)!=1 or rows[0][1]!=192 or u("Q",body,rows[0][0]+8)!=identity(donor):
         raise ValueError("unrecognized vehicle info donor")
     payload=bytearray(body)
     struct.pack_into("<Q",payload,rows[0][0]+8,identity(model))
     return struct.pack("<4s4BII",b"RSC8",3,31,0,0,len(payload),3)+payload
 
-def build(source,archive,model,info=None,catalog=None,*,fit=None):
+def build(source,archive,model,info=None,catalog=None,*,fit=None,donor="phoenix"):
+    from donor_profiles import require
+    require(donor)
     if not model.isascii() or not model.isidentifier() or model.lower()!=model:
         raise ValueError("invalid model id")
     paint=(fit or {}).get("paint")
@@ -90,12 +92,12 @@ def build(source,archive,model,info=None,catalog=None,*,fit=None):
     key=None
     if info is not None:
         key=model+"_vehicleinfostr"
-        files[key+".zmt"]=info_resource(info.read_bytes(),model)
+        files[key+".zmt"]=info_resource(info.read_bytes(),model,donor)
     early_info=None
     if catalog is not None:
         if key is None:raise ValueError("component catalog requires vehicle info")
         from component_catalog import link_donor_info
-        early_info=link_donor_info(files[key+".zmt"],catalog.read_bytes(),model)
+        early_info=link_donor_info(files[key+".zmt"],catalog.read_bytes(),model,donor)
     if paint:
         files[key+".zmt"]=paint_info(files[key+".zmt"])
     choice=(fit or {}).get("vehicle_class")
@@ -104,14 +106,30 @@ def build(source,archive,model,info=None,catalog=None,*,fit=None):
     independent=(fit or {}).get("private_handling_info",False)
     if independent:
         from handling_info import clone
-        files[model+"_handlinginfo.zmt"]=clone(archive,model)
+        files[model+"_handlinginfo.zmt"]=clone(archive,model,donor)
     years={model:fit["model_year"]} if fit and "model_year" in fit else {}
     localized={model:fit["native_labels"]} if fit and "native_labels" in fit else {}
-    table=extend(stock,model,localized=localized,years=years,handling={model} if independent else set(),layouts={model:layout},filters={model:exclude},classes={model:choice},vehicle_info=key,own_body=catalog is not None,early_info=early_info,paint_rgb=rgb)
+    table=extend(stock,model,donor=donor,localized=localized,years=years,handling={model} if independent else set(),layouts={model:layout},filters={model:exclude},classes={model:choice},vehicle_info=key,own_body=catalog is not None,early_info=early_info,paint_rgb=rgb)
     manifest=dict(version=1,build="1.0.2.1",modelId=model,modelHash=f"{identity(model):016x}",
-                  donor="phoenix",infoKey=f"{hash32(key or 'phoenix/vehicleinfostr'):08x}",
+                  donor=donor,infoKey=f"{hash32(key or donor+'/vehicleinfostr'):08x}",
                   files={k:hashlib.sha256(v).hexdigest() for k,v in files.items()},
                   startupBody=hashlib.sha256(table).hexdigest())
+    if (source/"import.json").is_file():
+        imported=json.loads((source/"import.json").read_bytes())
+        if imported.get("reference","Phoenix").lower()!=donor:
+            raise ValueError("Import and startup donor disagree")
+        if imported.get("configuration",{}).get("retain_donor_windows"):
+            manifest["retainDonorWindows"]=True
+        roles=imported.get("configuration",{}).get("panels",{})
+        if roles:
+            panels={}
+            for suffix in ("","_hi","_mid"):
+                name=model+suffix+".zft"
+                sections=imported["tiers"][name].get("panelSections",{})
+                if sections.keys()!=roles.keys():
+                    raise ValueError(f"Missing or inconsistent panel assignments in {name}")
+                panels[name]=sections
+            manifest["panelSections"]=panels
     if localized:manifest["labelVersion"]=1
     if years:manifest["modelYear"]=years[model]
     if independent:manifest.update(privateHandlingInfo=True,handlingRevision=2)
@@ -126,7 +144,7 @@ def build(source,archive,model,info=None,catalog=None,*,fit=None):
         manifest["materials"]=[dict(row,nativePart=slots.get(i) if paint else None)
                                for i,row in enumerate(rows)]
     if early_info:
-        manifest["componentCatalog"]={"binding":"startup","profile":"phoenix","variants":1}
+        manifest["componentCatalog"]={"binding":"startup","profile":donor,"variants":1}
     return files,table,manifest
 
 if __name__=="__main__":

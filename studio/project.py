@@ -193,11 +193,28 @@ def validate(p, *, source_only=False):
     if any(any(c in str(p.get(k,"")) for c in "\t\r\n\0") for k in ("name","manufacturer","modelName","variant")):
         raise ValueError("Vehicle names must be single-line text.")
     model=p["model"]
-    if not re.fullmatch("[a-z][a-z0-9_]{1,47}",model) or model in {"con","prn","aux","nul","phoenix"} or re.fullmatch("(com|lpt)[0-9]",model):
+    if not re.fullmatch("[a-z][a-z0-9_]{1,47}",model) or model in {"con","prn","aux","nul","phoenix","deviant"} or re.fullmatch("(com|lpt)[0-9]",model):
         raise ValueError("Choose a unique lower-case ID, starting with a letter, 2–48 characters.")
     if not p["name"].strip() or not re.fullmatch(r"\d+\.\d+\.\d+",p["version"]):
         raise ValueError("Provide a display name and version x.y.z")
-    if p["schema"]!=1 or p["template"]!="phoenix":raise ValueError("Unsupported template or project version")
+    if p["schema"]!=1 or p["template"] not in ("phoenix","deviant"):raise ValueError("Unsupported template or project version")
+    donor=p["template"]
+    if p["config"].get("donor","phoenix")!=donor:
+        raise ValueError("Project and geometry donors disagree")
+    retain=p["config"].get("retain_donor_windows",False)
+    if type(retain) is not bool:
+        raise ValueError("Invalid window mode")
+    if retain:
+        from panels import JOINTS
+        panels=p["config"].get("panels")
+        if not isinstance(panels,dict) or panels.keys()!=JOINTS.keys():
+            raise ValueError("Retaining donor windows requires both front doors, hood and trunk")
+    if donor=="deviant" and (not retain or p["config"].get("wheel_source")!="native"
+            or p["fit"].get("private_handling_info") is not True or p["fit"].get("handling_overrides")
+            or p["config"].get("apply_seat_anchors") or p["fit"].get("occupant_layout")
+            or p["fit"].get("omit_visuals") or p["fit"].get("paint")
+            or "exclude_box" in p["fit"] or "seat_group_offsets" in p["fit"]):
+        raise ValueError("Unsupported Deviant fit. Use native wheels, retained windows and default private handling")
     if type(p["fit"].get("private_handling_info",False)) is not bool:
         raise ValueError("Invalid handling profile mode")
     import handling_catalog
@@ -246,6 +263,10 @@ def validate(p, *, source_only=False):
             raise WheelConfigurationError("These shared wheel anchors do not match the measured hubs. Retry detection in Import Diagnostics or review Wheels.")
     for w in cfg["wheels"].values():
         if nodes.count(w["node"])!=1:raise ValueError("Wheel node missing or ambiguous: "+w["node"])
+    if "panels" in cfg:
+        from complex_drawable import scene_nodes
+        from panels import assignments
+        assignments(doc,cfg,scene_nodes(doc,cfg)[0])
     return rows
 
 def export(p,dest):
@@ -300,17 +321,21 @@ def validate_with_output(p, *, source_only=False):
                 print("Warning:", row.get("name", ""), row["notes"], flush=True)
     return candidate,rows
 
-def native_build_inputs():
+def native_build_inputs(donor="phoenix", *, retained=False):
     from reference_data import reference, stock_index
     from struct import error as struct_error
     from zlib import error as zlib_error
     build_events.stage("Native build prerequisites")
     try:
         paths=environment(HOME, compile_only=True)
-        for name in ("phoenix.zft", "phoenix_hi.zft", "phoenix_mid.zft"):
-            path,_=reference(name)
-        if not (path.parent/"vehicle-info.bin").is_file():
-            raise ValueError("Missing local vehicle-info.bin")
+        from donor_profiles import require, check_inputs, TIERS
+        if require(donor)=="deviant" or retained:
+            check_inputs(donor,paths["archive"])
+        else:
+            for suffix in TIERS:
+                path,_=reference(donor+suffix+".zft")
+            if not (path.parent/"vehicle-info.bin").is_file():
+                raise ValueError("Missing local vehicle-info.bin")
         stock_index(Path(paths["archive"]))
     except (OSError,ValueError,KeyError,struct_error,zlib_error) as exc:
         raise ValueError(f"Native build prerequisites: {exc}. "
@@ -321,7 +346,8 @@ def native_build_inputs():
 
 
 def compile_project(p):
-    paths=native_build_inputs()
+    paths=native_build_inputs(p.get("template","phoenix"),
+                              retained=p.get("config",{}).get("retain_donor_windows",False))
     build_events.stage("Project validation")
     if not build_events.on_stage: print("10  Checking source and profile",flush=True)
     p,_=validate_with_output(p)
@@ -363,9 +389,9 @@ NATIVE_BRAKE_SCALE = 0.4
 def effective_fit(p):
     """Apply verified wheel profile defaults even for projects saved before Auto Import."""
     fit = p["fit"].copy()
-    if p["template"] == "phoenix" and p["config"].get("wheel_source", "native") == "native":
+    if p["template"] in ("phoenix","deviant") and p["config"].get("wheel_source", "native") == "native":
         fit.setdefault("brake_scale", NATIVE_BRAKE_SCALE)
-    if p["template"] == "phoenix" and p["config"].get("wheel_source", "imported") == "native":
+    if p["template"] in ("phoenix","deviant") and p["config"].get("wheel_source", "imported") == "native":
         # Also correct resources built before the compiler applied this at import.
         fit["orient_right_wheels"] = True
     else:
@@ -388,8 +414,11 @@ def finish(p,raw,out):
         doc,_=read_geometry_source(Path(p["source"]))
         fit["seat_group_offsets"]=anchor_offsets(doc,p["config"],load_reference()[1])
     import reference_data
+    from donor_profiles import info_path
+    donor=p["template"]
+    info=info_path(reference_data.reference(donor+".zft")[0].parent,donor)
     files,body,manifest=startup_package.build(raw,Path(paths["archive"]),p["model"],
-        reference_data.reference()[0].parent/"vehicle-info.bin",Path(paths["catalog"]),fit=fit)
+        info,Path(paths["catalog"]),fit=fit,donor=donor)
     build_events.stage("Package creation")
     out.mkdir()
     for key,v in files.items():(out/key).write_bytes(v)

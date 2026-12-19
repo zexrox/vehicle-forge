@@ -13,6 +13,20 @@ def check(condition, reason):
         raise ValueError(reason)
 
 
+def claim_buffers(owners, lod, section, geometry, ptr):
+    """The engine relocates these descriptors in place on first use."""
+    vb=ptr(geometry+8,80)
+    decl=ptr(vb+64,320)
+    holder=ptr(geometry+64,16)
+    ib=ptr(holder,64)
+    owner=f"LOD {lod} section {section}"
+    for address in (geometry,vb,decl,ptr(vb+40,32),holder,ib,ptr(ib+40,32)):
+        if address in owners:
+            raise ValueError(f"Shared drawable allocation at {address:#x} in {owners[address]} and {owner}")
+        owners[address]=owner
+    return vb,decl
+
+
 def verify_pose(parents, local, inverse):
     # The fourth column includes native tags. Only the 4x3 affine data are floats.
     check(len(parents)>0 and local.shape==inverse.shape==(len(parents),4,3),"Incomplete bind pose")
@@ -30,6 +44,7 @@ def verify_pose(parents, local, inverse):
     error=np.abs(world@inv-np.eye(4))
     check(np.isfinite(error).all() and error.max()<.001,
           f"Invalid parent or inverse bind at joint {error.max((1,2)).argmax()}")
+    return world
 
 
 def check_windows(v, group, windows, materials, joints, layout):
@@ -43,7 +58,10 @@ def check_windows(v, group, windows, materials, joints, layout):
               f"Glass child {child} targets the wrong joint in section {slot}")
 
 
-def inspect_fragment(raw):
+def inspect_fragment(raw, *, panel_sections=None, donor="phoenix", retained_tier=None):
+    from panels import JOINTS, alignment, mapping, read_groups, section_owners
+    from position_buffer import position_bounds
+    from reference_fragment import FragmentView
     check(raw[:8]==b"RSC8\x62\x1f\0\0","Unsupported fragment header")
     size,gpu=(x&~15 for x in struct.unpack_from("<II",raw,8))
     check(size+gpu+16==len(raw),"Truncated fragment")
@@ -70,11 +88,25 @@ def inspect_fragment(raw):
         layout.append((name,word(a+70),word(a+74)))
     missing=REQUIRED-{row[0] for row in layout}
     check(not missing,"Missing mechanical or occupant joints "+", ".join(sorted(missing)))
-    verify_pose([row[1] for row in layout],*pose)
+    world=verify_pose([row[1] for row in layout],*pose)
+    if panel_sections is not None:
+        skeleton=[dict(index=i,name=name,parent=parent if i else None,pivot=world[i,3,:3])
+                  for i,(name,parent,_) in enumerate(layout)]
+        links=mapping(skeleton,read_groups(FragmentView(v,p),skeleton),donor)
+    visual=set(JOINTS.values())
     windows=read_windows(v)
     check(not windows or word(draw+80,"Q"),"Missing first drawable level for breakable glass")
+    retained=None
+    if retained_tier is not None:
+        from donor_sections import check_reference, check_mask, WINDOWS
+        from donor_deformation import bindings, records
+        check(panel_sections is not None,"Missing retained panel declarations")
+        first,retained,stock,stock_bones=check_reference(FragmentView(v,p),donor,retained_tier,windows)
+        check([b["name"] for b in stock_bones]==[name for name,_,_ in layout],
+              "Retained skeleton does not match the donor")
     levels=0
-    for field in range(draw+80,draw+112,8):
+    owners={}
+    for lod,field in enumerate(range(draw+80,draw+112,8)):
         if not word(field,"Q"):continue
         levels+=1
         level=ptr(field,16)
@@ -87,12 +119,22 @@ def inspect_fragment(raw):
         from native_palette import MASK_STRIDE, validate_section_masks
         mask=ptr(m+40,MASK_STRIDE*n)
         check(mask+n*MASK_STRIDE<=table,"Section masks overlap the geometry table. Recompile this legacy package")
+        expected=section_owners(panel_sections,n) if panel_sections is not None else {}
+        boxes={}
+        if expected:
+            bounds=ptr(m+24,32*(n+1))
+        if retained:
+            check(first+len(retained[lod])==n and not any(j>=first for j in expected),"Unexpected retained section range")
+            samples=bindings(stock,lod,donor,stock_bones)
         joints=[]
         for j in range(n):
             g=ptr(table+8*j,80)
             check(word(g+44)==count,"Geometry palette does not match the primary skeleton")
-            vb=ptr(g+8,80)
-            decl=ptr(vb+64,320)
+            if retained:
+                vb,decl=claim_buffers(owners,lod,j,g,ptr)
+            else:
+                vb=ptr(g+8,80)
+                decl=ptr(vb+64,320)
             length=4*word(vb+8,"I")
             offset=word(vb+24,"Q")-0x60000000
             check(0<=offset<=gpu-length and length>=128,"Invalid vertex allocation")
@@ -103,11 +145,41 @@ def inspect_fragment(raw):
             vertices=word(decl+312,"Q")>>10
             check(vertices and 128<=start<=length-vertices*width,"Truncated joint stream")
             ids=np.frombuffer(p,"<u"+str(width),vertices,offset+start)
+            if retained and j>=first:
+                address,material,box,expected_mask=retained[lod][j-first]
+                check(g+0x50000000==address and word(materials+2*j)==material,
+                      "Wrong retained geometry or material")
+                actual=bytes(v[mask+j*MASK_STRIDE:mask+(j+1)*MASK_STRIDE])
+                check(actual==expected_mask,"Retained mask changed")
+                check_mask(ids,actual,count)
+                if j==first:
+                    check({layout[i][0] for i in np.unique(ids)}==set(WINDOWS[donor].values()),
+                          "Wrong donor glass joints")
+                continue
             bone=int(ids[0])
             check(bone<count and (ids==bone).all(),f"Section {j} has an invalid rigid joint")
             joints.append(bone)
-        validate_section_masks(v[mask:mask+n*MASK_STRIDE],joints,count,v[m+49])
-        if windows:
+            role=expected.get(j)
+            name=layout[bone][0]
+            if role:
+                check(name==JOINTS[role],f"LOD {lod} section {j} for {role} uses {name}, expected {JOINTS[role]}")
+                check(v[decl+228]==width and word(decl+80,"I")==start,
+                      f"Invalid {role} joint stream in section {j}")
+                box=position_bounds(p,offset,length,vertices)
+                stored=np.frombuffer(v,"<f4",8,bounds+32*(j+1)).reshape(2,4)[:,:3]
+                check(np.allclose(stored,box,rtol=0,atol=1e-5),f"Inconsistent bounds for {role} section {j}")
+                boxes.setdefault(role,[]).append(box)
+            else:
+                check(name not in visual,f"Undeclared panel joint {name} in section {j}")
+            if retained:
+                values=records(v,p,decl,offset,length,vertices)
+                check(bone in samples and np.isin(values,samples[bone][1]).all(),
+                      f"Wrong deformation binding for {name} in section {j} at LOD {lod}")
+        validate_section_masks(v[mask:mask+len(joints)*MASK_STRIDE],joints,count,v[m+49],
+                               include_root=retained is not None)
+        for role,parts in boxes.items():
+            alignment(role,links[JOINTS[role]]["pivot"],parts)
+        if windows and not retained:
             check_windows(v,ptr(draw+16,26),windows,materials,joints,layout)
     check(levels,"No active drawable LOD")
     return layout,pose
@@ -117,6 +189,8 @@ def check_handling(path,model):
     import json
     from handling_info import validate_binding,inspect_private
     manifest=json.loads((path/"package.json").read_text(encoding="utf-8-sig"))
+    from donor_profiles import package_profile
+    donor=package_profile(manifest)
     private=manifest.get("privateHandlingInfo",False)
     import handling_catalog
     handling_catalog.validate(manifest.get("handlingOverrides",{}),private)
@@ -124,23 +198,35 @@ def check_handling(path,model):
     if type(private) is not bool or resource.is_file()!=private or (resource.name in manifest["files"])!=private:
         raise ValueError("Handling mode and local resource disagree for "+model)
     validate_binding((path/"startup.body").read_bytes(),model,private)
+    if donor=="deviant":
+        from startup_family import validate_deviant_spawn
+        validate_deviant_spawn((path/"startup.body").read_bytes(),model)
     if private:
-        inspect_private(resource.read_bytes(),model)
+        inspect_private(resource.read_bytes(),model,donor)
         if manifest.get("handlingRevision")==2:
             from handling_info import validate_presets
             validate_presets((path/"startup.body").read_bytes(),model)
         elif "handlingRevision" in manifest or "handlingOverrides" in manifest:
             raise ValueError("Unsupported private handling revision")
+    return manifest
 
 
 def check_package(path,model):
-    if (path/"package.json").is_file():
-        check_handling(path,model)
+    manifest=check_handling(path,model) if (path/"package.json").is_file() else {}
+    names=[model+suffix+".zft" for suffix in ("","_mid","_hi")]
+    panels=manifest.get("panelSections",{})
+    if "panelSections" in manifest:
+        check(isinstance(panels,dict) and panels.keys()==set(names)
+              and all(isinstance(row,dict) and row for row in panels.values()),
+              "Expected panel assignments for all three tiers")
+        check(all(row.keys()==panels[names[0]].keys() for row in panels.values()),
+              "Inconsistent panel roles across tiers")
     reference=None
-    for suffix in ("","_mid","_hi"):
-        name=model+suffix+".zft"
+    for name in names:
         try:
-            layout,pose=inspect_fragment((path/name).read_bytes())
+            layout,pose=inspect_fragment((path/name).read_bytes(),panel_sections=panels.get(name),
+                donor=manifest.get("donor","phoenix"),
+                retained_tier=name[len(model):-4] if manifest.get("retainDonorWindows") else None)
             if reference is None:
                 reference=layout,pose
             else:

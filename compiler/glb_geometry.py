@@ -73,9 +73,13 @@ def read_geometry_source(path):
     skipped = 0
     for mesh in doc.get("meshes", []):
         primitives = mesh["primitives"]
-        surfaces = [p for p in primitives if p.get("mode", 4) not in (0, 1, 2, 3)]
-        skipped += len(primitives) - len(surfaces)
-        mesh["primitives"] = surfaces
+        # Keep project selectors tied to original glTF primitive indices.
+        mesh.pop("_source_primitives", None)
+        indices = [i for i,p in enumerate(primitives) if p.get("mode", 4) not in (0, 1, 2, 3)]
+        if len(indices) != len(primitives):
+            skipped += len(primitives) - len(indices)
+            mesh["_source_primitives"] = indices
+            mesh["primitives"] = [primitives[i] for i in indices]
     if skipped:
         if not any(m["primitives"] for m in doc["meshes"]):
             raise ValueError("No vehicle surfaces found. Export a triangle mesh.")

@@ -47,18 +47,22 @@ def compile_set(out,profile=None):
             key=hash32(token)
             if key in words:raise ValueError("Duplicate vehicle text hash")
             if texts[key]:words[key]=(token,texts[key])
-    (out/"vehicles.lang").write_bytes("".join(f"{token}\t{value}\n" for token,value in words.values()).encode())
+    labels_data="".join(f"{token}\t{value}\n" for token,value in words.values()).encode()
     handling=set()
     overrides={}
     packages=[]
     resources=[]
     catalog=Path(env["catalog"]).read_bytes()
     target=out/"sdk_addons"
-    target.mkdir(parents=True)
+    from donor_profiles import package_profile,check_inputs
+    donors={r["modelId"]:package_profile(r) for r in entries}
+    for donor in {r["donor"] for r in entries if r.get("retainDonorWindows")}:
+        check_inputs(donor,env["archive"])
+    staged={}
+    catalog_data=None
     for row in entries:
         name=row["modelId"]
-        if row["build"]!="1.0.2.1" or row["version"]!=1 or row["donor"]!="phoenix" or row.get("componentCatalog",{}).get("binding")!="startup":
-            raise ValueError("Incompatible package: "+name)
+        donor=donors[name]
         source=profile/"Installed"/name
         # Older installations may pass their original file hashes but still
         # carry an undersized transform palette. Reject before staging.
@@ -68,7 +72,7 @@ def compile_set(out,profile=None):
         suffixes=["","_hi","_mid","_vehicleinfostr"]
         if row.get("privateHandlingInfo"):
             from handling_info import clone
-            if (source/(name+"_handlinginfo.zmt")).read_bytes()!=clone(Path(env["archive"]),name):
+            if (source/(name+"_handlinginfo.zmt")).read_bytes()!=clone(Path(env["archive"]),name,donor):
                 raise ValueError("Incompatible private handling dependency: "+name)
             handling.add(name)
             overrides[name]=row.get("handlingOverrides",{})
@@ -91,26 +95,31 @@ def compile_set(out,profile=None):
                 if any(fn(section)[0]!=stem for fn in (name_fields,drawable_name_field)):
                     raise ValueError("Internal fragment name mismatch: "+stem)
             elif stem==info and hashval!=row["infoKey"]:raise ValueError("Wrong linked info key")
-            (target/filename).write_bytes(data)
-            if digest(target/filename)!=row["files"][filename]:raise ValueError("Changed package during staging")
+            staged[filename]=(source/filename,row["files"][filename])
+            if hashlib.sha256(data).hexdigest()!=row["files"][filename]:raise ValueError("Changed package during staging")
             resources.append((filename,hashval))
-        linked=link_donor_info(data,catalog,name)
+        if row.get("retainDonorWindows"):
+            from startup_package import info_resource
+            from donor_profiles import info_path
+            if data!=info_resource(info_path(Path(env["catalog"]).parent,donor).read_bytes(),name,donor):
+                raise ValueError("Wrong vehicle info clone for "+donor)
+        linked=link_donor_info(data,catalog,name,donor)
         from native_materials import srgb
         colors=[r["linear"][:3] for r in row.get("materials",[]) if r.get("nativePart")==36]
         rgb=row.get("paintRGB",[srgb(c) for c in colors[0]] if colors else None)
-        single=extend(stock,name,localized=localized,years=years,handling=handling & {name},layouts=layouts,filters=filters,classes=classes,vehicle_info=info,own_body=True,early_info=linked,paint_rgb=rgb)
+        single=extend(stock,name,donor=donor,localized=localized,years=years,handling=handling & {name},layouts=layouts,filters=filters,classes=classes,vehicle_info=info,own_body=True,early_info=linked,paint_rgb=rgb)
         if hashlib.sha256(single).hexdigest()!=row["startupBody"]:
             # Recognize the exact Studio 26 private build for local migration.
             # Only the corrected set is ever passed to the native host.
             if name not in handling or row.get("handlingOverrides") or row.get("handlingRevision"):
                 raise ValueError("Rebuilt metadata does not match package: "+name)
-            old=extend(stock,name,localized=localized,years=years,handling={name},layouts=layouts,
+            old=extend(stock,name,donor=donor,localized=localized,years=years,handling={name},layouts=layouts,
                        filters=filters,classes=classes,vehicle_info=info,own_body=True,
                        early_info=linked,paint_rgb=rgb,_legacy_handling=True)
             if hashlib.sha256(old).hexdigest()!=row["startupBody"]:
                 raise ValueError("Unknown legacy handling metadata: "+name)
         packages.append((name,info,linked,rgb))
-    body=stock if not packages else extend(stock,packages[0][0],localized=localized,years=years,handling=handling,layouts=layouts,filters=filters,own_body=True,early_info=packages[0][2],_packages=packages,classes=classes)
+    body=stock if not packages else extend(stock,packages[0][0],donor=donors,localized=localized,years=years,handling=handling,layouts=layouts,filters=filters,own_body=True,early_info=packages[0][2],_packages=packages,classes=classes)
     from handling_info import validate_binding,validate_presets
     for name,*_ in packages:
         validate_binding(body,name,name in handling)
@@ -130,8 +139,6 @@ def compile_set(out,profile=None):
     decoder=zlib.decompressobj()
     if len(packed)!=STORED or decoder.decompress(packed)!=body or not decoder.eof or decoder.unused_data:
         raise ValueError("Startup compression readback failed")
-    (out/"startup.deflate").write_bytes(packed)
-    (out/"resources.tsv").write_text("".join(f"{n}\t{h}\n" for n,h in resources),encoding="ascii")
     base=validated_changeset(env["changeset"])
     tree=ET.fromstring(base)
     listing=tree.find("fileList")
@@ -140,13 +147,12 @@ def compile_set(out,profile=None):
     if handling:
         import handling_catalog
         source=Path(env["archive"]).with_name("data.rpf")
-        catalog_data=handling_catalog.extend(handling_catalog.original(source),handling,overrides)
+        catalog_data=handling_catalog.extend(handling_catalog.original(source),handling,overrides,donors=donors)
         original_path=b"$(target)/data/vehiclehandling"
         if base.count(original_path)!=1 or not any(
             x.findtext("fileType")=="HANDLING_FILE" and
             x.findtext("filename")==original_path.decode() for x in listing):
             raise ValueError("Missing stock HANDLING_FILE declaration")
-        (target/"vehiclehandling.zmt").write_bytes(catalog_data)
         base=base.replace(original_path,b"common:/sdk_addons/vehiclehandling")
     declarations=[]
     for n,h in resources:
@@ -154,7 +160,18 @@ def compile_set(out,profile=None):
             declarations.append(f"<Item><filename>common:/sdk_addons/{n}</filename><fileType>STREAMING_FILE</fileType></Item>".encode())
     xml=base.replace(b"</fileList>",b"\n".join(declarations)+b"</fileList>")
     if len(ET.fromstring(xml).find("fileList"))!=7+3*len(packages):raise ValueError("Wrong declaration count")
+    # No package or startup output until the whole mixed set validates.
+    target.mkdir(parents=True)
+    for filename,(src,digest_expected) in staged.items():
+        shutil.copyfile(src,target/filename)
+        if digest(target/filename)!=digest_expected:
+            raise ValueError("Package changed during copy: "+filename)
+    if catalog_data is not None:
+        (target/"vehiclehandling.zmt").write_bytes(catalog_data)
+    (out/"vehicles.lang").write_bytes(labels_data)
+    (out/"startup.deflate").write_bytes(packed)
+    (out/"resources.tsv").write_text("".join(f"{n}\t{h}\n" for n,h in resources),encoding="ascii")
     (out/"changesets").mkdir()
     (out/"changesets/ccs_core_vehicle_nonrpf.meta").write_bytes(xml)
-    save(out/"index.json",dict(body=checksum,models=[r["modelId"] for r in entries],handlingRevision=2 if handling else None,handling=overrides,handlingDigest=hashlib.sha256(catalog_data).hexdigest() if handling else None))
+    save(out/"index.json",dict(body=checksum,donors=donors,models=[r["modelId"] for r in entries],handlingRevision=2 if handling else None,handling=overrides,handlingDigest=hashlib.sha256(catalog_data).hexdigest() if handling else None))
     return checksum

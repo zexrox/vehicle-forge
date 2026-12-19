@@ -13,22 +13,27 @@ def append(section, payload, alignment=16):
     return start
 
 
-class ReferenceFragment:
-    def __init__(self, path):
-        data = path.read_bytes()
-        v, p = (n & ~15 for n in struct.unpack_from("<II", data, 8))
-        if data[:8] != b"RSC8\x62\x1f\0\0" or 16+v+p != len(data):
-            raise ValueError("expected a stored vehicle fragment")
-        self.v = bytearray(data[16:16+v])
-        self.p = bytearray(data[16+v:])
+class FragmentView:
+    def __init__(self, system, graphics):
+        self.v = system
+        self.p = graphics
         self.draw = self.ptr(24)
-        self.group = self.ptr(self.draw+16)
 
     def ptr(self, field):
         at = struct.unpack_from("<Q", self.v, field)[0] - VIRTUAL
         if not 0 <= at < len(self.v):
             raise ValueError(f"invalid system reference at {field}")
         return at
+
+
+class ReferenceFragment(FragmentView):
+    def __init__(self, path):
+        data = path.read_bytes()
+        v, p = (n & ~15 for n in struct.unpack_from("<II", data, 8))
+        if data[:8] != b"RSC8\x62\x1f\0\0" or 16+v+p != len(data):
+            raise ValueError("expected a stored vehicle fragment")
+        super().__init__(bytearray(data[16:16+v]), bytearray(data[16+v:]))
+        self.group = self.ptr(self.draw+16)
 
     def link(self, field, target):
         struct.pack_into("<Q", self.v, field, VIRTUAL+target)

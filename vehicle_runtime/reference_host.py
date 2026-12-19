@@ -24,9 +24,14 @@ def stage(key=runners.REFERENCE):
         raise ValueError("Unsafe startup resource provider path")
     with locked():
         idle(cfg)
-        refresh(base)
         work=Path(tempfile.mkdtemp(dir=target.parent,prefix=".vehicles-"))
-        checksum=compile_set(work,base)
+        try:
+            checksum=compile_set(work,base)
+            refresh(base)
+        except BaseException:
+            import shutil
+            shutil.rmtree(work)
+            raise
         idle(cfg)
         backup=Path(tempfile.mkdtemp(dir=HOME,prefix="restore-"))
         with archive.open("r+b") as f:

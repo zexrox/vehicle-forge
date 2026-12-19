@@ -77,7 +77,7 @@ def validate(values,private):
     return values
 
 
-def extend(stock,names,overrides=None):
+def extend(stock,names,overrides=None,*,donors=None):
     names=tuple(names)
     overrides=overrides or {}
     if set(overrides).difference(names):
@@ -91,8 +91,14 @@ def extend(stock,names,overrides=None):
         raise ValueError('Unexpected root handling array')
     keys=[struct.unpack_from('<I',profiles,i*72+8)[0] for i in range(count)]
     table=bytearray(refs[:count*8])
-    donor=keys.index(hash32('phoenix'))*72
+    if donors is None:
+        donors = dict.fromkeys(names,"phoenix")
     for name in sorted(names):
+        from donor_profiles import require
+        profile=require(donors.get(name))
+        if profile=="deviant" and overrides.get(name):
+            raise ValueError("Deviant requires its stock handling settings")
+        donor=keys.index(hash32(profile))*72
         values=validate(overrides.get(name,{}),True)
         key=hash32(name)
         if not key or key in keys:

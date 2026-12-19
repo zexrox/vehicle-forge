@@ -24,6 +24,8 @@ def check_build(path):
     if not manifest.is_file() or manifest.stat().st_size > 4 * 1024**2:
         raise ValueError("Invalid resource manifest")
     item=load(manifest)
+    from donor_profiles import package_profile
+    package_profile(item)
     import handling_catalog
     handling_catalog.validate(item.get("handlingOverrides",{}),item.get("privateHandlingInfo",False))
     model=item["modelId"]
@@ -39,7 +41,10 @@ def check_build(path):
     if set(item["files"])!=expected:raise ValueError("Missing or unexpected native resources")
     for name,value in {**item["files"],"startup.body":item["startupBody"]}.items():
         resource = path/name
-        ordinary_path(resource)
+        try:
+            ordinary_path(resource)
+        except FileNotFoundError as exc:
+            raise ValueError("Missing native resource: "+name) from exc
         if not resource.is_file() or resource.stat().st_size > 1024**3:
             raise ValueError("Invalid resource size or type: "+name)
         if digest(resource)!=value:raise ValueError("Invalid resource: "+name)
@@ -72,6 +77,15 @@ def publish(model,source=None,base=None):
     base=base or HOME
     folder=base/"Installed"
     if not re.fullmatch("[a-z][a-z0-9_]{1,47}",model):raise ValueError("Bad model ID")
+    if source:
+        from native_preflight import check_package
+        metadata=check_build(source)
+        if metadata["modelId"]!=model:raise ValueError("Identity mismatch")
+        if metadata.get("retainDonorWindows"):
+            from donor_profiles import check_inputs
+            from reference_data import environment
+            check_inputs(metadata["donor"],environment(HOME,compile_only=True)["archive"])
+        check_package(source,model)
     with locked():
         target=folder/model
         backup=folder/(".previous-"+model)

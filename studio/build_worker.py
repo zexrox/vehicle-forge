@@ -84,8 +84,7 @@ def run(work):
                 raise ValueError("Choose another profile and a valid model")
             stage("Package validation")
             row=library.check_build(source/"Installed"/model)
-            if (row.get("build")!=runners.BUILD or row.get("version")!=1 or
-                    row.get("donor")!="phoenix" or row.get("componentCatalog",{}).get("binding")!="startup"):
+            if row["build"]!=runners.BUILD:
                 raise ValueError("Incompatible package for native profile "+runners.BUILD)
             if row["modelHash"] in {s.zfill(16) for s in stock_ids(project.HOME)}:
                 raise ValueError("Stock identity collision")

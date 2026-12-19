@@ -75,7 +75,8 @@ class Analysis:
 @rule("fit.axes","Fit","Measure wheelbase and tracks against mount pivots","Review fit before changing anchors",
       "Native wheel mounts","Individual or merged tires","Inspect wheels under steering and suspension travel")
 def fit(a):
-    ref=reference_data.reference()[1]
+    from donor_profiles import require
+    ref=reference_data.reference(require(a.p["template"])+".zft")[1]
     mounts={m["bone"][6:]:(x,z,-y) for m in ref["wheel_mounts"] for x,y,z in [m["centre"]]}
     d=dimensions(a.scene,mounts)
     a.data["fit"]=d
@@ -104,7 +105,7 @@ def fit(a):
     if "score" not in d:
         a.issue("Warning","Wheel geometry","Four measurable hubs unavailable","Review manual anchors and orientation","Medium",page=5)
         return
-    a.issue("Info","Phoenix · only verified profile",
+    a.issue("Info",a.p["template"].title()+" · donor profile",
             f"Axle proportion fit {d['score']}/100 · wheelbase and tracks "+", ".join(f"{n:.4g}" for n in d["axles"]),
             f"Estimated scale ×{d['estimated_scale']:.4g}. Check clearance. Collision and suspension inherited.","Medium",page=5)
     if d["scale_spread"]>1.12:
@@ -138,7 +139,7 @@ def parts(a):
         for side,seat in a.p["config"]["seat_preview"].items():
             if factor and (a.scene["bounds"][1][1]-seat["position"][1])*factor<.82:
                 a.issue("Warning",side,"Low estimated clearance above seat","Check headroom against the roof in the occupant editor.","Low",("anchor",side),4)
-    if not a.p["fit"].get("omit_visuals"):
+    if a.p["template"]=="phoenix" and not a.p["fit"].get("omit_visuals"):
         a.issue("Warning","Donor","Optional donor parts retained","Review optional parts or use Auto Configure.",page=3)
     if any("skin" in n for n in nodes):
         a.issue("Error","Skin","Source skin deformation is not transferred","Review rest pose and skeleton.",page=6)

@@ -145,7 +145,7 @@ class Studio(BuildConsole,IdentityEditor,Workspace,QMainWindow):
                 self.notes=label("")
                 body.addWidget(self.notes)
             elif tab=="Components":
-                from startup_family import ATTACHMENTS
+                from startup_family import ATTACHMENTS, PHOENIX_INDUCTION
                 base=body
                 def group(*pages):
                     widget,box=panel()
@@ -208,27 +208,29 @@ class Studio(BuildConsole,IdentityEditor,Workspace,QMainWindow):
                 body.addWidget(QLabel("Import recovery mode"))
                 body.addWidget(self.import_mode)
                 body=group(3)
-                action(body,"Auto Clean Donor Components",self.clean_donor)
+                self.clean_components=action(body,"Auto Clean Donor Components",self.clean_donor)
                 body.addWidget(label("OPTIONAL DONOR DRAWABLES · CHECK TO RETAIN"))
                 self.attachments={}
-                for part in ATTACHMENTS:
-                    self.attachments[part]=QCheckBox(part)
+                for part in (*ATTACHMENTS, PHOENIX_INDUCTION):
+                    self.attachments[part]=QCheckBox("Phoenix blower assemblies" if part==PHOENIX_INDUCTION else part)
                     body.addWidget(self.attachments[part])
                 body=base
             elif tab=="Handling & Physics":
                 self.handling=label("Open a vehicle project")
                 body.addWidget(self.handling)
                 action(body,"Inspect compiled dependencies",self.inspect_handling)
+                self.phoenix_handling,controls=panel()
+                body.addWidget(self.phoenix_handling)
                 self.private_info=QCheckBox("Independent handling profile")
                 self.private_info.setToolTip("Build 1.0.2.1. The local startup catalog keeps stock profiles unchanged.")
-                body.addWidget(self.private_info)
+                controls.addWidget(self.private_info)
                 from handling_catalog import FIELDS
                 self.coefficients={}
                 for field,(_,_,default,low,high) in FIELDS.items():
                     title={"fMass":"Vehicle mass","fSuspensionRaise":"Suspension raise (both axles)",
                            "fSteeringLock":"Steering lock","fBrakeForce":"Brake force",
                            "fEngineInertia":"Engine inertia"}.get(field,field)
-                    body.addWidget(label(f"{title}   /   Native coefficient   /   Template {default:g}"))
+                    controls.addWidget(label(f"{title}   /   Native coefficient   /   Template {default:g}"))
                     spin=QDoubleSpinBox()
                     spin.setToolTip(f"{field}   /   SDK trial range {low:g} to {high:g}")
                     spin.setDecimals(6)
@@ -239,10 +241,10 @@ class Studio(BuildConsole,IdentityEditor,Workspace,QMainWindow):
                     self.private_info.toggled.connect(spin.setEnabled)
                     self.private_info.toggled.connect(lambda on,w=spin,d=default: None if on else w.setValue(d))
                     self.coefficients[field]=(spin,default)
-                    body.addWidget(spin)
-                action(body,"Reset to template",lambda:self.private_info.setChecked(False))
-                action(body,"Save metadata preset",lambda:self.handling_preset(True))
-                action(body,"Load metadata preset",lambda:self.handling_preset(False))
+                    controls.addWidget(spin)
+                action(controls,"Reset to template",lambda:self.private_info.setChecked(False))
+                action(controls,"Save metadata preset",lambda:self.handling_preset(True))
+                action(controls,"Load metadata preset",lambda:self.handling_preset(False))
                 self.profile_search=QLineEdit()
                 self.profile_search.setPlaceholderText("Search inherited properties")
                 body.addWidget(self.profile_search)
@@ -348,7 +350,14 @@ class Studio(BuildConsole,IdentityEditor,Workspace,QMainWindow):
         self.saved=None if imported else json.dumps(p,sort_keys=True)
         if correct_axes(doc,data,cfg):
             self.say("Corrected reversed direction from wheel labels and measured axle positions. Save to keep the correction.")
+        deviant=p["template"]=="deviant"
+        self.template.setItemText(0,p["template"].title()+"   /   1.0.2.1")
+        self.phoenix_handling.setVisible(not deviant)
+        self.clean_components.setEnabled(not deviant)
+        self.apply_seats.setEnabled(not deviant)
+        self.occupant.setEnabled(not deviant)
         for key,box in self.attachments.items():
+            box.setEnabled(not deviant)
             box.setChecked(key not in p["fit"].get("omit_visuals",[]))
         self.edits.clear()
         self.redos.clear()
@@ -358,7 +367,8 @@ class Studio(BuildConsole,IdentityEditor,Workspace,QMainWindow):
         self.private_info.setChecked(p["fit"].get("private_handling_info",False))
         for key,(spin,default) in self.coefficients.items():
             spin.setValue(p["fit"].get("handling_overrides",{}).get(key,default))
-        self.handling.setText("Template: "+p["template"])
+        self.handling.setText("Deviant · Experimental · Private handling with stock settings required"
+                              if deviant else "Template: "+p["template"])
         self.brakes.setText("Brake scale: "+str(effective_fit(p).get("brake_scale","inherited")))
         choice=p["fit"].get("vehicle_class")
         index=self.vehicleClass.findData(choice) if choice else 0
@@ -475,11 +485,12 @@ class Studio(BuildConsole,IdentityEditor,Workspace,QMainWindow):
         self.handling.setText(f"Installed • {row['modelId']}\n{mode}\nTemplate: {row['donor']}\nHandling ID: {u('I',data,at+172):08x}\nHandling dependency: {dep:08x}\nClass code: {data[at+568]}")
     def fit_brakes(self):
         if not self.p:return
-        if self.p["config"].get("wheel_source")!="native" or self.p["template"]!="phoenix":
-            raise ValueError("Only validated for native Phoenix wheels")
+        if self.p["config"].get("wheel_source")!="native" or self.p["template"] not in ("phoenix","deviant"):
+            raise ValueError("Use the native wheels of a supported template")
         self.p["fit"].update(brake_scale=NATIVE_BRAKE_SCALE,orient_right_wheels=True)
         self.brakes.setText("Brake scale: 0.4 • native wheel profile")
     def clean_donor(self):
+        if not self.p or self.p["template"]!="phoenix":return
         for box in self.attachments.values():box.setChecked(False)
         self.say("Excluded optional donor drawables. Primary skeleton, mechanical profile and collision retained.")
     def load_seats(self):
@@ -553,7 +564,7 @@ class Studio(BuildConsole,IdentityEditor,Workspace,QMainWindow):
         if mode=="all":
             if "clean" in operations:self.clean_donor()
             if "brakes" in operations:self.fit_brakes()
-            self.say("Phoenix 1.0.2.1 • inherited skeleton, handling, collision, suspension and native wheels. Three LODs generated at compile time.")
+            self.say(self.p["template"].title()+" 1.0.2.1 • inherited skeleton, handling, collision, suspension and native wheels. Three LODs generated at compile time.")
         self.sync()
         self.lod.setCurrentIndex(0)
         self.guides.setChecked(True)

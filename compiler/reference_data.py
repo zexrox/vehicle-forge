@@ -84,11 +84,11 @@ from pathlib import Path
 
 from game_resources import cache_path as settings
 
-def generate(folder):
-    source = Path(folder).resolve(strict=True)
+def donor_records(source, donor):
+    from donor_profiles import TIERS
     records = {}
-    for suffix in ("", "_hi", "_mid"):
-        name = "phoenix"+suffix+".zft"
+    for suffix in TIERS:
+        name = donor+suffix+".zft"
         path = source/name
         if not path.is_file() or path.resolve().parent != source or path.stat().st_size > 512*1024**2:
             raise ValueError(f"Missing, linked or oversized reference file {name}")
@@ -96,7 +96,14 @@ def generate(folder):
     layouts = [[(b["name"],b["parent"]) for b in item["drawable"]["skeleton"]]
                for item in records.values()]
     if layouts[1:] != layouts[:1]*2:
-        raise ValueError("Reference skeletons differ between detail levels")
+        raise ValueError(f"Reference skeletons differ between detail levels for {donor}")
+    return records
+
+def generate(folder):
+    source = Path(folder).resolve(strict=True)
+    records = donor_records(source, "phoenix")
+    if (source/"deviant.zft").is_file():
+        records.update(donor_records(source, "deviant"))
     return dict(schema=1,build="1.0.2.1",source=str(source),records=records)
 
 def validated_input(path, expected, label):
@@ -263,6 +270,9 @@ def prepare(title, catalog, changeset, *, profile=None, allow_partial=False):
     folder = Path(tempfile.mkdtemp(dir=root))
     try:
         for name, spec in layout.items():
+            # Keep the extra archive reads opt-in for Phoenix-only profiles.
+            if name.startswith("deviant") and os.getenv("VEHICLE_FORGE_DEVIANT") != "1":
+                continue
             if Path(name).name != name or spec["archive"] not in {"levels.rpf","packs.rpf"}:
                 raise ValueError("Invalid local resource profile")
             _, sections = ResourcePacker.extract_streams(title.parent/spec["archive"],spec)
@@ -289,11 +299,15 @@ def reference(name="phoenix.zft"):
     if not settings().is_file():
         raise ValueError("Open Vehicle Forge > Game Data & Resources to select local fragments.")
     obj = json.loads(settings().read_text(encoding="utf8"))
-    if obj.get("schema")!=1 or obj.get("build")!="1.0.2.1" or name not in obj["records"]:
+    if obj.get("schema")!=1 or obj.get("build")!="1.0.2.1":
         raise ValueError("Unsupported reference schema. Prepare references again.")
+    if name not in obj["records"]:
+        hint = " with VEHICLE_FORGE_DEVIANT=1" if name.startswith("deviant") else ""
+        raise ValueError(f"Missing local reference {name}. Scan and prepare again{hint}.")
     path = Path(obj["source"])/name
     data = obj["records"][name]
-    if path.stat().st_size>512*1024**2 or json.loads(json.dumps(extract(path),allow_nan=False))!=data:
+    if (not path.is_file() or path.is_symlink() or path.stat().st_size>512*1024**2
+            or json.loads(json.dumps(extract(path),allow_nan=False))!=data):
         raise ValueError(f"Reference data changed for {name}. Prepare references again.")
     return path,data
 

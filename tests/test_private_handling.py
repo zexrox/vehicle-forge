@@ -16,7 +16,7 @@ class PrivateHandling(unittest.TestCase):
         data[15504]=donor&127
         struct.pack_into("<II",data,15520,donor,1234)
         struct.pack_into("<IIQ",data,16224,257,1056,0x50000000+14976)
-        checksum=patch.object(h,"DIGEST",hashlib.sha256(data).hexdigest())
+        checksum=patch.dict(h.PINS,{"phoenix":h.PINS["phoenix"][:4]+(hashlib.sha256(data).hexdigest(),)})
         checksum.start()
         self.addCleanup(checksum.stop)
         self.archive=Mock()

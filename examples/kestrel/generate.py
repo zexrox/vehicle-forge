@@ -56,25 +56,29 @@ def part(name, location, size, material, sides=4):
     doc["nodes"].append(dict(name=name,mesh=len(doc["meshes"]),translation=location))
     doc["meshes"].append(dict(name=name,primitives=[primitive]))
 
-part("Floor",[0,.4,0],[1.45,.32,4.36],0)
-part("Hood",[0,.7,-1.37],[1.75,.28,1.53],0)
-part("Deck",[0,.69,1.51],[1.75,.26,1.29],0)
-part("Dashboard",[0,.78,-.51],[1.48,.19,.22],2)
-part("Console",[0,.65,.13],[.19,.25,1.05],2)
-for side, sign in [("Left",-1),("Right",1)]:
-    part("Door"+side,[sign*.81,.67,.13],[.11,.44,1.48],0)
-    part("Seat"+side,[sign*.405,.63,.1],[.51,.15,.55],2)
-    part("Back"+side,[sign*.405,.92,.35],[.51,.58,.13],2)
-    part("Headlight"+side,[sign*.57,.72,-2.14],[.42,.11,.08],4)
-    part("TailLamp"+side,[sign*.57,.7,2.14],[.42,.11,.08],5)
-    for end,z in [("Front",-1.36),("Rear",1.36)]:
-        part("Wheel"+end+side,[sign*.79,.33,z],[.23,.66,.66],1,32)
-        wheel = len(doc["nodes"])-1
-        part("Hub"+end+side,[sign*.117,0,0],[.02,.41,.41],3,24)
-        doc["nodes"][wheel]["children"]=[doc["scenes"][0]["nodes"].pop()]
-body.extend(bytes(-len(body)%4))
-doc["buffers"]=[dict(byteLength=len(body))]
-data=json.dumps(doc,separators=(",",":")).encode()
-data+=b" "*(-len(data)%4)
-glb=struct.pack("<4s4I",b"glTF",2,28+len(data)+len(body),len(data),0x4e4f534a)
-(folder/"kestrel.glb").write_bytes(glb+data+struct.pack("<I4s",len(body),b"BIN\0")+body)
+def write(path):
+    body.extend(bytes(-len(body)%4))
+    doc["buffers"]=[dict(byteLength=len(body))]
+    data=json.dumps(doc,separators=(",",":")).encode()
+    data+=b" "*(-len(data)%4)
+    glb=struct.pack("<4s4I",b"glTF",2,28+len(data)+len(body),len(data),0x4e4f534a)
+    path.write_bytes(glb+data+struct.pack("<I4s",len(body),b"BIN\0")+body)
+
+if __name__ == "__main__":
+    part("Floor",[0,.4,0],[1.45,.32,4.36],0)
+    part("Hood",[0,.7,-1.37],[1.75,.28,1.53],0)
+    part("Deck",[0,.69,1.51],[1.75,.26,1.29],0)
+    part("Dashboard",[0,.78,-.51],[1.48,.19,.22],2)
+    part("Console",[0,.65,.13],[.19,.25,1.05],2)
+    for side, sign in [("Left",-1),("Right",1)]:
+        part("Door"+side,[sign*.81,.67,.13],[.11,.44,1.48],0)
+        part("Seat"+side,[sign*.405,.63,.1],[.51,.15,.55],2)
+        part("Back"+side,[sign*.405,.92,.35],[.51,.58,.13],2)
+        part("Headlight"+side,[sign*.57,.72,-2.14],[.42,.11,.08],4)
+        part("TailLamp"+side,[sign*.57,.7,2.14],[.42,.11,.08],5)
+        for end,z in [("Front",-1.36),("Rear",1.36)]:
+            part("Wheel"+end+side,[sign*.79,.33,z],[.23,.66,.66],1,32)
+            wheel = len(doc["nodes"])-1
+            part("Hub"+end+side,[sign*.117,0,0],[.02,.41,.41],3,24)
+            doc["nodes"][wheel]["children"]=[doc["scenes"][0]["nodes"].pop()]
+    write(folder/"kestrel.glb")

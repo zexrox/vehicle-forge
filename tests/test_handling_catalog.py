@@ -48,6 +48,24 @@ class HandlingCatalog(unittest.TestCase):
         with self.assertRaises(ValueError):
             h.extend(stock,["phoenix"])
         original = h.split(stock)
+        donors={"test_one":"deviant","test_two":"phoenix"}
+        mixed=h.split(h.extend(stock,reversed(donors),donors=donors))
+        for i,(model,donor) in enumerate(donors.items(),1097):
+            self.assertEqual(struct.unpack_from("<I",mixed[79],i*72+8)[0],h.hash32(model))
+            source=next(j for j in range(1097) if
+                        struct.unpack_from("<I",original[79],j*72+8)[0]==h.hash32(donor))
+            def components(blocks,index):
+                ptr=struct.unpack_from("<Q",blocks[79],index*72+24)[0]
+                for ref in struct.unpack_from("<8Q",blocks[7],ptr>>20):
+                    block,start=ref&0xfffff,ref>>20
+                    data=blocks[block][start:start+h.STRIDES[block]]
+                    if block==96:
+                        axle=struct.unpack_from("<Q",data,8)[0]>>20
+                        data=data[:8]+data[16:]+blocks[105][axle:axle+480]
+                    yield block,data
+            self.assertEqual(list(components(mixed,i)),list(components(original,source)))
+        with self.assertRaisesRegex(ValueError,"stock handling"):
+            h.extend(stock,donors,{"test_one":{"fMass":1600}},donors=donors)
         result = h.split(h.extend(stock,["test_one","test_two"],{"test_one":{"fMass":2100,"fSteeringLock":0.35},"test_two":{"fBrakeForce":0.1875,"fSuspensionRaise":0.05,"fEngineInertia":1.0}}))
         for index in (7,79,105,*h.STRIDES):
             self.assertTrue(result[index].startswith(original[index]))

@@ -45,6 +45,19 @@ class NativePalette(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_section_masks(swapped, [0, 294], 295, 0x31)
 
+    def test_retained_panel_masks_include_chassis_and_the_visual_joint(self):
+        joints=[0, 1, 51, 61, 60, 70, 294]
+        raw=section_masks(joints,295,0x31,include_root=True)
+        for i,joint in enumerate(joints):
+            row=raw[i*MASK_STRIDE:(i+1)*MASK_STRIDE]
+            self.assertEqual(int.from_bytes(row,"little"),1 | 1<<joint)
+        validate_section_masks(raw,joints,295,0x31,include_root=True)
+        for bit in (0,60):
+            bad=bytearray(raw)
+            bad[4*MASK_STRIDE+bit//8]^=1<<(bit%8)
+            with self.assertRaisesRegex(ValueError,"masks disagree"):
+                validate_section_masks(bad,joints,295,0x31,include_root=True)
+
     def test_reject_malformed_record_in_each_lod(self):
         for lod, joints in (("base", [1]), ("mid", [32, 294]), ("high", [12] * 13)):
             data = section_masks(joints, 295, 0x31)

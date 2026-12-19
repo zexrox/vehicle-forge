@@ -23,9 +23,112 @@ def apply_class(stock, definition, choice):
     definition[568] = code
 
 # Optional drawable references in the pinned profile's body assembly.
-ATTACHMENTS = ("bonnet_mu_01b","bonnet_mu_01c","intakes_filter_01","intakes_manifold_01",
+PHOENIX_HOOD = ("bonnet_mu_01b","bonnet_mu_01c","intakes_filter_01","intakes_manifold_01")
+ATTACHMENTS = PHOENIX_HOOD + (
                "aerial_lr_mnt_02","aerial_lr_mnt_04","aerial_lr_mnt_05","aerial_lr_mnt_06_x2",
                "lights_roof_offr_bar_med_mnt_x1","lights_roof_offr_bar_xsml_mnt_x2")
+PHOENIX_INDUCTION = "induction_hrmu_base_a"
+INDUCTION_GROUP = 0xda2aa669
+
+def attachment_filters(donor, exclude):
+    """The blower base belongs to optional assemblies, outside the body array."""
+    allowed = ATTACHMENTS + ((PHOENIX_INDUCTION,) if donor == "phoenix" else ())
+    if (not isinstance(exclude, list) or any(s not in allowed for s in exclude)
+            or len(set(exclude)) != len(exclude)):
+        raise ValueError("Unsupported donor attachment filter")
+    return [s for s in exclude if s != PHOENIX_INDUCTION], PHOENIX_INDUCTION in exclude
+
+# 1.0.2.1 default creation searches these three tags. Keep the donor's
+# remaining body choices as well, including the original minimal preset.
+DEFAULT_SPAWN_TAGS=frozenset((0x518e5c1c,0x4f9263bb,0xcc751d74))
+DEVIANT_BODY_TAGS=DEFAULT_SPAWN_TAGS | {0x61cf93d6,0x68090f3c}
+BODY_GROUP=0xd418625e
+# On the pinned Deviant these three parts each bundle bumper_f and
+# grill_trim of the same damage variant (001, 002, 003 respectively).
+FRONT_GROUP=0xe7a4b1f5
+DEVIANT_FRONT_PARTS=frozenset((0xbdf5723a,0xb4335eb6,0xa148b8e1))
+
+def deviant_front_group(donor, group, choices):
+    if donor!="deviant" or group!=FRONT_GROUP or choices.isdisjoint(DEVIANT_FRONT_PARTS):
+        return False
+    if choices!=DEVIANT_FRONT_PARTS | {hash32("null")}:
+        raise ValueError("Unexpected Deviant bumper and grille choices")
+    return True
+
+def check_deviant_choices(choices):
+    tags=[]
+    for row in choices:
+        matches=DEVIANT_BODY_TAGS.intersection(row)
+        if len(matches)!=1:
+            raise ValueError("Missing or ambiguous Deviant body preset tag")
+        tags.extend(matches)
+    if set(tags)!=DEVIANT_BODY_TAGS or len(tags)!=len(DEVIANT_BODY_TAGS):
+        raise ValueError("Incomplete or duplicate Deviant spawn choices")
+
+def validate_deviant_spawn(body,name):
+    """Read the registered rows and their relocated arrays, after compaction."""
+    table=directory(body)
+    model_id=mmh3.hash64(name.encode("ascii"),signed=False)[0]
+    def array(row,offset,kind,stride):
+        cap,n,p=struct.unpack_from("<IIQ",body,row+offset)
+        if not n or n>cap:
+            raise ValueError("Empty or invalid Deviant spawn array")
+        tag,base=address(p,table,cap*stride)
+        if tag!=kind:
+            raise ValueError("Unexpected Deviant spawn array type")
+        return range(base,base+n*stride,stride)
+    def keys(row,offset):
+        return [u("I",body,i) for i in array(row,offset,0x4a,4)]
+    _,root=address(u("I",body,32),table,56)
+    refs=[u("Q",body,k) for k in array(root,40,7,8)]
+    registered=set(refs)
+    def rows(pool,stride):
+        _,size,p=table[pool-1]
+        if size%stride:
+            raise ValueError("Truncated Deviant spawn record")
+        base=system(p)
+        for off in range(0,size,stride):
+            if (off<<20|pool) in registered:
+                yield base+off
+    def one(items):
+        values=list(items)
+        if len(values)!=1:
+            raise ValueError("Missing or ambiguous registered Deviant spawn record")
+        return values[0]
+    group=one(i for i in rows(75,208) if u("Q",body,i+24)==model_id)
+    family=u("I",body,group+8)
+    visual=one(i for i in rows(44,48) if u("Q",body,i+32)==model_id)
+    primary=u("I",body,visual+8)
+    parts=set(keys(group,40))
+    assembly=one(i for i in rows(119,72) if u("I",body,i+8) in parts
+                 and u("I",body,i+12)==BODY_GROUP and keys(i,32).count(primary)==1)
+    part=u("I",body,assembly+8)
+    appearance=one(i for i in rows(41,144) if u("I",body,i+16)==family)
+    children={u("I",body,i+8):i for i in rows(57,240) if u("I",body,i+12)==family}
+    choices=[]
+    fronts=0
+    for row in children.values():
+        if u("Q",body,row+24)!=model_id or u("I",body,row+16)!=hash32(name):
+            raise ValueError("Foreign Deviant vehicle or handling preset")
+        for g in array(row,48,0x3aace08d,64):
+            if u("I",body,g)==FRONT_GROUP:
+                weight=one(array(g,8,0x6442e507,8))
+                if struct.unpack_from("<If",body,weight)!=(hash32("null"),100.0):
+                    raise ValueError("Unexpected Deviant bumper or grille")
+                fronts+=1
+            if u("I",body,g)!=BODY_GROUP:continue
+            if u("I",body,row+124) not in children:
+                raise ValueError("Missing Deviant preset parent")
+            weight=one(array(g,8,0x6442e507,8))
+            if struct.unpack_from("<If",body,weight)!=(part,100.0):
+                raise ValueError("Wrong Deviant body assembly in spawn choices")
+            choices.append(keys(row,64))
+    check_deviant_choices(choices)
+    if fronts!=2:
+        raise ValueError("Missing or duplicate Deviant bumper and grille group")
+    if (not body[appearance+131]&1 or keys(appearance,32).count(part)!=1 or
+            u("I",body,appearance+20)!=hash32(name)):
+        raise ValueError("Wrong Deviant fallback appearance")
 
 def linked_id(stock, name, key, ids, reserved):
     """Allocate a private link, keeping existing keys whenever possible."""
@@ -74,7 +177,12 @@ def extend(stock, name, donor="phoenix", *, vehicle_info=None, own_body=False, e
                 or not set(handling).issubset({item[0] for item in packages})
                 or any(not key for key in ids32+dependencies)):
             raise ValueError("Invalid or colliding vehicle metadata identities")
+    from donor_profiles import require
+    selected = {key: require(donor.get(key) if isinstance(donor,dict) else donor)
+                for key,*_ in packages}
     for name,vehicle_info,early_info,paint_rgb in packages:
+        donor=selected[name]
+        year_check,make={"phoenix":(1977,"imponte"),"deviant":(1972,"schyster")}[donor]
         if not name.isascii() or not name.isidentifier() or name.lower()!=name:
             raise ValueError("invalid package identity")
         if struct.pack("<Q",h64(name)) in stock or struct.pack("<I",hash32(name)) in stock:
@@ -123,17 +231,17 @@ def extend(stock, name, donor="phoenix", *, vehicle_info=None, own_body=False, e
             struct.pack_into("<I",body,8,unique(key))
             struct.pack_into("<Q",body,32,h64(name))
             addrow(44,body)
-            def contains(row):
+            def contains(row,visual=key):
                 n,ptr=struct.unpack_from("<IQ",row,36)
                 if not n:return False
                 kind,off=address(ptr,t,4*n)
-                return kind==0x4a and key in struct.unpack_from(f"<{n}I",stock,off)
-            part,=[r for r in rows(119,72) if contains(r)]
+                return kind==0x4a and visual in struct.unpack_from(f"<{n}I",stock,off)
+            if t[117][0]!=0xcaef606: raise ValueError("unrecognized component pool")
+            parts=rows(118,72)+rows(119,72)
+            part,=[r[:] for r in parts if contains(r)]
             parent_part=u("I",part,8)
             struct.pack_into("<I",part,8,unique(parent_part))
-            exclude=(filters or {}).get(name,[])
-            if not isinstance(exclude,list) or set(exclude)-set(ATTACHMENTS):
-                raise ValueError("Unsupported donor attachment filter")
+            exclude,skip_induction=attachment_filters(donor,(filters or {}).get(name,[]))
             omitted_hashes={h64(donor+"_"+s) for s in exclude}
             remove={u("I",r,8) for r in rows(44,48) if u("Q",r,32) in omitted_hashes}
             if len(remove)!=len(exclude):raise ValueError("Missing or repeated attachment")
@@ -152,20 +260,34 @@ def extend(stock, name, donor="phoenix", *, vehicle_info=None, own_body=False, e
             roof_ids={u("I",r,8) for r in rows(44,48) if u("Q",r,32)==h64(f"{donor}_roof")}
             roofs=set()
             options=set()
-            for row in rows(119,72):
+            if skip_induction:
+                induction=h64("phoenix_"+PHOENIX_INDUCTION)
+                base,=[u("I",r,8) for r in rows(44,48) if u("Q",r,32)==induction]
+                blowers={u("I",r,8) for r in parts if u("I",r,12)==INDUCTION_GROUP and contains(r,base)}
+                if not blowers:raise ValueError("Missing Phoenix induction assemblies")
+                options.update(blowers)
+            for row in parts:
                 if u("I",row,36)==1:
                     kind,at=address(u("Q",row,40),t,4)
                     if kind==0x4a and u("I",stock,at) in omitted:options.add(u("I",row,8))
                     if kind==0x4a and u("I",stock,at) in roof_ids:roofs.add(u("I",row,8))
             # Select a body-compatible appearance with minimal donor drawables.
             # The catalog is shared, but installed choices belong to this copy.
-            counts={u("I",r,8):u("I",r,36) for r in rows(119,72)}
+            counts={u("I",r,8):u("I",r,36) for r in parts}
             def installed(row):
                 cap,n,p=struct.unpack_from("<IIQ",row,32)
                 kind,start=address(p,t,cap*4)
                 if kind!=0x4a or n>cap:raise ValueError("invalid appearance array")
                 return struct.unpack_from(f"<{n}I",stock,start)
             candidates=[r for r in linked if installed(r).count(parent_part)==1]
+            if donor=="deviant":
+                # The default spawn path can fall back to an appearance. Only
+                # one stock Deviant choice satisfies the option checked at
+                # offset 0x83. Preserve that record rather than setting a flag
+                # on the lightweight appearance.
+                candidates=[r for r in candidates if r[131]&1]
+                if len(candidates)!=1:
+                    raise ValueError("Missing or ambiguous Deviant fallback appearance")
             def score(row):
                 keys=installed(row)
                 return sum(counts.get(k,0) for k in keys if k!=parent_part),len(keys)
@@ -203,7 +325,8 @@ def extend(stock, name, donor="phoenix", *, vehicle_info=None, own_body=False, e
                     # Some profiles also pin the same optional roof at 100%.
                     visuals=choices-{null}
                     binds_body |= parent_part in choices
-                    if visuals and (visuals<=roofs or (null in choices and visuals<=options)):
+                    front=deviant_front_group(donor,u("I",groups,j),choices)
+                    if front or (visuals and (visuals<=roofs or (null in choices and visuals<=options))):
                         struct.pack_into("<IIQ",groups,j+8,1,1,(null_offset<<20)|79)
                         changed=True
                         continue
@@ -213,15 +336,17 @@ def extend(stock, name, donor="phoenix", *, vehicle_info=None, own_body=False, e
                     if weights!=stock[start:start+size*8]:
                         changed=True
                         struct.pack_into("<Q",groups,j+16,add(79,weights))
-                # Keep referenced presets and one independent body preset per parent.
+                # Deviant's five body presets share one parent but have different
+                # selection tags. The first child alone misses all default spawn tags.
                 parent_id=u("I",child,124)
-                if stock.count(child[8:12])==1 and (not binds_body or parent_id in body_profiles):
+                redundant=not binds_body or (donor!="deviant" and parent_id in body_profiles)
+                if redundant and stock.count(child[8:12])==1:
                     excluded.add(u("I",child,8))
                     continue
                 if binds_body:
                     body_profiles.add(parent_id)
                 if changed:
-                    if early_info and (weights_pool or count==10):
+                    if early_info and (weights_pool or count==10 or (donor=="deviant" and binds_body)):
                         struct.pack_into("<Q",child,56,len(weights_pool)<<20|len(t)+len(extra)+1)
                         weights_pool.extend(groups)
                     else:struct.pack_into("<Q",child,56,add(104,groups))
@@ -259,10 +384,10 @@ def extend(stock, name, donor="phoenix", *, vehicle_info=None, own_body=False, e
         if year is not None:
             if type(year)!=int or not (year==-1 or 1000<=year<=9999):
                 raise ValueError("Invalid vehicle year")
-            if u("I",definition,20)!=1977:raise ValueError("Unexpected template year")
+            if u("I",definition,20)!=year_check:raise ValueError("Unexpected template year")
             struct.pack_into("<i",definition,20,year)
         if name in (localized or {}):
-            if (u("I",definition,176),u("I",definition,180))!=(hash32(donor),hash32("imponte")):
+            if (u("I",definition,176),u("I",definition,180))!=(hash32(donor),hash32(make)):
                 raise ValueError("Unexpected donor display fields")
             struct.pack_into("<II",definition,176,hash32("vsdk_name_"+name),
                              hash32("vsdk_make_"+name) if localized[name] else 0)
@@ -351,6 +476,9 @@ def extend(stock, name, donor="phoenix", *, vehicle_info=None, own_body=False, e
     for ref in refs:
         address(ref,td,1)
     for name,*_ in packages:
+        donor=selected[name]
+        if donor=="deviant" and own_body:
+            validate_deviant_spawn(out,name)
         resolved,_=model(out,td,name)
         if name in (years or {}) and u("i",out,resolved+20)!=years[name]:
             raise ValueError("Vehicle year readback failed")

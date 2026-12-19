@@ -681,6 +681,7 @@ class Workspace:
         layout.addWidget(text("Select operations. Existing seats are retained. Wheel anchors require confirmation."))
         choices={}
         for key,label in [("wheels","Detect and fit wheel anchors"),("seats","Estimate missing seats"),("brakes","Apply native brake profile"),("clean","Exclude optional donor visuals")]:
+            if key=="clean" and self.p["template"]!="phoenix":continue
             box=QCheckBox(label)
             box.setChecked(key in ("seats","wheels"))
             layout.addWidget(box)
