@@ -4,10 +4,10 @@
 <rect x="0.5" y="0.5" width="999" height="692" rx="12" fill="#17212b" stroke="#546577"/>
 <g font-family="Segoe UI, Arial, sans-serif">
 <text x="24" y="31" fill="#f1f7fa" font-size="23" font-weight="650" text-anchor="start">Development progress</text>
-<text x="976" y="31" fill="#a9c1cd" font-size="13" font-weight="400" text-anchor="end">Source ba029dae9250</text>
-<text x="976" y="75" fill="#a9c1cd" font-size="13" font-weight="400" text-anchor="end">Last green CI ba029dae9250</text>
+<text x="976" y="31" fill="#a9c1cd" font-size="13" font-weight="400" text-anchor="end">Source 75a0e0d94ee6</text>
+<text x="976" y="75" fill="#a9c1cd" font-size="13" font-weight="400" text-anchor="end">Last green CI 75a0e0d94ee6</text>
 <text x="24" y="54" fill="#b8cbd7" font-size="14" font-weight="400" text-anchor="start">Implementation = fulfilled criteria  |  Native = gameplay-validated / native-required</text>
-<text x="24" y="75" fill="#a9c1cd" font-size="13" font-weight="400" text-anchor="start">CI cumulative executions: passed | 1,970 passed, 0 failed, 5 skipped (5/5 runs)</text>
+<text x="24" y="75" fill="#a9c1cd" font-size="13" font-weight="400" text-anchor="start">CI cumulative executions: passed | 2,015 passed, 0 failed, 10 skipped (5/5 runs)</text>
 <text x="24" y="104" fill="#76e0d1" font-size="15" font-weight="650" text-anchor="start">Native vehicle functionality</text>
 <text x="24" y="126" fill="#e5edf3" font-size="14" font-weight="550" text-anchor="start">Native vehicle registration</text>
 <text x="488" y="126" fill="#e5edf3" font-size="14" font-weight="400" text-anchor="end">50%  (2/4)</text>
