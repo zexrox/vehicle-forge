@@ -55,7 +55,12 @@ def shared_beam_targets(positions, lamps, bones):
 
 def translate(fragment, bones, positions):
     from joint_pose import translate as translate_joints
-    translate_joints(fragment,bones,positions,allow_child=lambda parent,child:child==parent+"_glass")
+    # Schafter3 nests the right indicator under the high beam.
+    def lamp_child(parent, child):
+        return child == parent + "_glass" or (
+            (parent, child) == ("headlight_hi_r", "indicator_rf") and child in positions
+        )
+    translate_joints(fragment, bones, positions, allow_child=lamp_child)
 
 
 def beam_rotation(yaw, pitch):

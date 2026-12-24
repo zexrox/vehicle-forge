@@ -4,6 +4,16 @@ from pathlib import Path
 
 TIERS=("_hi","_mid","")
 PINS={
+    "schafter3": ("246e61ec93deadbb26c9bde1129be16c92d2083f85ad3f3999a74aee67141a5a",
+                 "e7f90cb17cf9e6f5412463f32886cd0775e84a9545d85d822f6260b443c1eb42",
+                 "c6641c7bb5eab2fe4862b582320b32125b51ce5534915fa5d5ca51a7f98196c4",
+                 "ac939c67b5a5b5db5ca5e053ee05a41a276dbc8da2ce15c4904edfedf5d1d4c9",
+                 "66befbc8db9b81ebe26ab6fddbca1b4d02c5fa8a83aa33cd3c4c6df086b1970e"),
+    "italirsx": ("3e5f05fe2a3e32a1c15709eab6ee5d3a316274e9c0faf12c7698b888efc055a3",
+                 "e7bab5f808e5d11de69bc9c6d1a9dc38bea12a6098edf2aa5685729189f008f2",
+                 "fd3b7022cd95cf826f87ae56000eb61b624062909d7726f995ac0acc7a5743d4",
+                 "1e23ad5763ff9b2d2b82b05b49bf428117eba7c194905b6e7f55542bf499b89a",
+                 "4eae3f94d281bf9b751f73891b6f5bc3ea8d41160650c6801b7d257a76b49eaf"),
     "phoenix": ("0fd9d27f85b227e739068ddb46714ad31b8b5e4b3121bbef2d0fd8c78bfe43ee",
                 "926df76ca010d550c5a263c6b50d7a5a1517687b6a4bf3b8c005ef4be59ceef2",
                 "3916a4c9ad1d2895df6ddf2d15dc09703413092404a65a82739e13886763a2ee",
@@ -31,6 +41,9 @@ def package_profile(row):
     retain=row.get("retainDonorWindows",False)
     if type(retain) is not bool:
         raise ValueError("Invalid window mode")
+    if donor in ("schafter3","italirsx"):
+        if retain or row.get("panelSections") or row.get("privateHandlingInfo") is not True or row.get("handlingRevision")!=2:
+            raise ValueError("Additional startup profiles require current private handling without retained glass")
     if donor=="deviant":
         if not retain or row.get("privateHandlingInfo") is not True or row.get("handlingRevision")!=2:
             raise ValueError("Deviant requires retained windows and current private handling")
@@ -48,7 +61,7 @@ def pinned_reference(donor,suffix,ref):
         raise ValueError("Unexpected donor fragment "+donor+suffix)
 
 def info_path(folder,donor):
-    return folder/("vehicle-info.bin" if require(donor)=="phoenix" else "deviant-info.bin")
+    return folder/("vehicle-info.bin" if require(donor)=="phoenix" else donor+"-info.bin")
 
 def check_inputs(donor,archive):
     from reference_data import reference

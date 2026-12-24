@@ -34,6 +34,25 @@ class HandlingCatalog(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"preset mismatch"):
                     validate_presets(bad,name)
 
+    def test_additional_private_profiles(self):
+        if not os.environ.get("FORGE_TEST_DATA_ARCHIVE"):
+            self.skipTest("set FORGE_TEST_DATA_ARCHIVE to an authorized data.rpf")
+        stock=h.original(Path(os.environ["FORGE_TEST_DATA_ARCHIVE"]))
+        donors={"test_sedan":"schafter3","test_sport":"italirsx"}
+        values={"test_sedan":{"fMass":1830,"fSteeringLock":.56559,"fBrakeForce":.4134},
+                "test_sport":{"fMass":1350}}
+        data=h.extend(stock,list(donors),values,donors=donors)
+        self.assertEqual(data,h.extend(stock,sorted(donors,reverse=True),values,donors=donors))
+        blocks=h.split(data)
+        for i,name in enumerate(sorted(donors),1097):
+            n,used,ptr=struct.unpack_from("<IIQ",blocks[79],i*72+16)
+            self.assertEqual((n,used),(7,7) if name=="test_sedan" else (8,8))
+            refs=struct.unpack_from(f"<{n}Q",blocks[7],ptr>>20)
+            mass,=[r>>20 for r in refs if r&0xfffff==65]
+            self.assertEqual(struct.unpack_from("<f",blocks[65],mass+8)[0],values[name]["fMass"])
+        with self.assertRaisesRegex(ValueError,"Unverified"):
+            h.extend(stock,list(donors),{"test_sedan":{"fEngineInertia":.3}},donors=donors)
+
     def test_wrong_version(self):
         with self.assertRaises(ValueError):
             h.extend(b"unsupported", ["test_car"])

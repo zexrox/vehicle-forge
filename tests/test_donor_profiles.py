@@ -47,7 +47,8 @@ class Profiles(unittest.TestCase):
                 name=path.stem.split("_")[0]
                 return dict(drawable=dict(skeleton=[dict(name=name,parent=None)]))
             with patch.object(reference_data,"extract",side_effect=extract):
-                self.assertEqual(len(reference_data.generate(source)["records"]),6)
+                self.assertEqual(set(reference_data.generate(source)["records"]),
+                                 {d+s+".zft" for d in PINS for s in TIERS})
                 (source/"deviant_mid.zft").unlink()
                 with self.assertRaisesRegex(ValueError,"deviant_mid.zft"):
                     reference_data.generate(source)

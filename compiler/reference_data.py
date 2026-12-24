@@ -42,9 +42,11 @@ def extract(path):
     # repeated body transforms by matching the entire four-wheel sequence.
     rows = np.frombuffer(data, "<f4").reshape(-1,4)[:,:3]
     coords = np.array([w["centre"] for w in wheels])
-    candidates = np.flatnonzero(np.all(np.isclose(rows,coords[0],rtol=0,atol=2e-6),axis=1))
+    # Only the two measured extra families need more wheel pivot rounding tolerance.
+    wheel_atol={"schafter3":3e-6,"italirsx":1e-5}.get(path.stem.split("_")[0],2e-6)
+    candidates = np.flatnonzero(np.all(np.isclose(rows,coords[0],rtol=0,atol=wheel_atol),axis=1))
     candidates = [i for i in candidates if i>=3 and i+24<len(rows)
-                  and np.allclose(rows[i:i+25:8],coords,rtol=0,atol=2e-6)
+                  and np.allclose(rows[i:i+25:8],coords,rtol=0,atol=wheel_atol)
                   and all(np.allclose(rows[k-3:k] @ rows[k-3:k].T,np.eye(3),atol=1e-4)
                           for k in range(i,i+25,8))]
     if len(candidates)!=1:
@@ -102,8 +104,10 @@ def donor_records(source, donor):
 def generate(folder):
     source = Path(folder).resolve(strict=True)
     records = donor_records(source, "phoenix")
-    if (source/"deviant.zft").is_file():
-        records.update(donor_records(source, "deviant"))
+    from donor_profiles import PINS
+    for donor in PINS:
+        if donor!="phoenix" and (source/(donor+".zft")).is_file():
+            records.update(donor_records(source, donor))
     return dict(schema=1,build="1.0.2.1",source=str(source),records=records)
 
 def validated_input(path, expected, label):
@@ -298,10 +302,12 @@ def prepare(title, catalog, changeset, *, profile=None, allow_partial=False, reu
     # Keep a previously prepared additional donor available on rescans.
     try:
         prior=json.loads(settings(home(),row=profile).read_text(encoding="utf-8"))
-        include_deviant=donor=="deviant" or "deviant.zft" in prior.get("records",{})
+        records=prior.get("records",{})
     except (OSError,ValueError,TypeError,AttributeError):
-        include_deviant=donor=="deviant"
-    layout={name:spec for name,spec in layout.items() if include_deviant or not name.startswith("deviant")}
+        records={}
+    from donor_profiles import PINS
+    excluded=tuple(d for d in PINS if d not in ("phoenix",donor) and d+".zft" not in records)
+    layout={name:spec for name,spec in layout.items() if not name.startswith(excluded)}
     if (not catalog or not changeset) and (not allow_partial or profile is None):
         raise ValueError("Full preparation requires the component catalog and startup XML.")
     if profile is not None and any(Path(profile.get(k,"")).resolve() != Path(value).resolve()
@@ -381,7 +387,7 @@ def ensure_donor(donor):
         return
     index_path=settings()
     if not index_path.is_file():
-        raise ValueError("Set up Original game files & resources before selecting Deviant.")
+        raise ValueError("Set up Original game files & resources before selecting an additional donor.")
     index=json.loads(index_path.read_text(encoding="utf-8"))
     folder=Path(index["source"])
     if all(donor+suffix+".zft" in index["records"] for suffix in TIERS) and info_path(folder,donor).is_file():

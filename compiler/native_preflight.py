@@ -203,7 +203,7 @@ def check_handling(path,model):
     donor=package_profile(manifest)
     private=manifest.get("privateHandlingInfo",False)
     import handling_catalog
-    handling_catalog.validate(manifest.get("handlingOverrides",{}),private)
+    handling_catalog.validate(manifest.get("handlingOverrides",{}),private,donor=donor)
     resource=path/(model+"_handlinginfo.zmt")
     if type(private) is not bool or resource.is_file()!=private or (resource.name in manifest["files"])!=private:
         raise ValueError("Handling mode and local resource disagree for "+model)

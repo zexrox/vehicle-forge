@@ -6,17 +6,19 @@ from component_catalog import identity
 def prepare(info,table,name,add,weights_pool):
     b=info[16:]
     blocks=directory(b)
+    shift=2 if len(blocks)==27 else 0
     def pool(i):
+        i-=shift
         _,n,p=blocks[i-1]
         return bytearray(b[system(p):system(p)+n])
-    if len(blocks)!=29 or u("Q",pool(28),8)!=identity(name):
+    if len(blocks)+shift!=29 or u("Q",pool(28),8)!=identity(name):
         raise ValueError("unexpected linked catalog")
     extra=[(0x3aace08d,weights_pool)]
     def new(tag,data):
         extra.append((tag,data))
         return len(table)+len(extra)
     def typed(i,tag=None):
-        return new(blocks[i-1][0] if tag is None else tag,pool(i))
+        return new(blocks[i-1-shift][0] if tag is None else tag,pool(i))
     def link(row,field,value):
         struct.pack_into("<Q",row,field,value)
     lod=pool(19)
@@ -53,7 +55,8 @@ def finish(out,stock,info,extra,pos,tail,end):
     struct.pack_into("<Q",out,end+84*16+8,0x50000000+dst)
     dst+=size
     start=system(u("Q",b,40))
-    for j in (15,16,17,18,19,20):
+    last=u("H",b,72)-(0 if len(directory(b))==27 else 1)
+    for j in range(last-6,last):
         row=bytearray(b[start+j*32:start+(j+1)*32])
         typ=u("I",row,0)
         if typ not in (0xfd51a102,0xf377e8c8,0x35113883,0xa73568b2,0x100,0x101):

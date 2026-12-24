@@ -21,6 +21,9 @@ def info_resource(body,model,donor="phoenix"):
 def build(source,archive,model,info=None,catalog=None,*,fit=None,donor="phoenix"):
     from donor_profiles import require
     require(donor)
+    if donor in ("schafter3","italirsx") and (info is None or catalog is None
+            or (fit or {}).get("private_handling_info") is not True):
+        raise ValueError("Additional donors require local vehicle info, catalog and private handling")
     if not model.isascii() or not model.isidentifier() or model.lower()!=model:
         raise ValueError("invalid model id")
     paint=(fit or {}).get("paint")
@@ -96,8 +99,8 @@ def build(source,archive,model,info=None,catalog=None,*,fit=None,donor="phoenix"
     early_info=None
     if catalog is not None:
         if key is None:raise ValueError("component catalog requires vehicle info")
-        from component_catalog import link_donor_info
-        early_info=link_donor_info(files[key+".zmt"],catalog.read_bytes(),model,donor)
+        from component_catalog import link_donor_info, donor_catalog
+        early_info=link_donor_info(files[key+".zmt"],donor_catalog(donor,archive,catalog),model,donor)
     if paint:
         files[key+".zmt"]=paint_info(files[key+".zmt"])
     choice=(fit or {}).get("vehicle_class")

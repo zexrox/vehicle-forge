@@ -17,8 +17,8 @@ ROLES = {"door_left": "Left front door", "door_right": "Right front door",
 
 def donor_box():
     box = QComboBox()
-    for key in ("phoenix", "deviant"):
-        box.addItem(key.title() + (" · Experimental" if key=="deviant" else "") + "   /   1.0.2.1", key)
+    for key in ("phoenix", "deviant", "schafter3", "italirsx"):
+        box.addItem({"italirsx":"Itali RSX","schafter3":"Schafter3"}.get(key,key.title()) + (" · Experimental" if key!="phoenix" else "") + "   /   1.0.2.1", key)
     return box
 
 
@@ -65,6 +65,8 @@ def candidate(original, donor, panels, doc, data):
     if donor != p["template"] or "donor" in cfg:
         cfg["donor"] = donor
     p["template"] = donor
+    if donor in ("schafter3","italirsx"):
+        fit["private_handling_info"]=True
     if donor == "deviant":
         missing = [title for role, title in ROLES.items() if not panels.get(role)]
         if missing:
@@ -130,7 +132,8 @@ class DonorDialog(QDialog):
         self.hint.setText(
             "Deviant is experimental. Studio prepares its local resources as needed. It requires native wheels, retained glass and private "
             "handling with stock settings. Select four separate moving surfaces."
-            if deviant else "Phoenix supports a fixed body. Existing panel assignments and handling settings are kept.")
+            if deviant else "Experimental fixed body. Requires native wheels and private handling."
+            if self.donor.currentData() in ("schafter3","italirsx") else "Phoenix supports a fixed body. Existing panel assignments and handling settings are kept.")
         for box in self.panel_boxes.values():
             self.layout().setRowVisible(box, deviant)
 
@@ -143,10 +146,10 @@ class DonorDialog(QDialog):
         try:
             panels = {key: box.currentData() for key, box in self.panel_boxes.items()}
             donor=self.donor.currentData()
-            if donor=="deviant" and self.isVisible():
+            if donor!="phoenix" and self.isVisible():
                 from resource_dialog import Work
                 progress=QProgressDialog("Checking the selected fit and preparing donor resources…",None,0,0,self)
-                progress.setWindowTitle("Preparing Deviant")
+                progress.setWindowTitle("Preparing "+self.donor.currentText())
                 progress.setWindowModality(Qt.WindowModality.WindowModal)
                 progress.setWindowFlag(Qt.WindowType.WindowCloseButtonHint,False)
                 progress.setCancelButton(None)

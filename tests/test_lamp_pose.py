@@ -89,3 +89,31 @@ class LampPoseTests(unittest.TestCase):
             np.testing.assert_allclose(xyz(700+64*i+48),[-.1,0,0])
             np.testing.assert_allclose(xyz(1500+48*i+16),[0,.1,0])
         self.assertEqual(xyz(1000+128+48),(0,0,0))
+
+    def test_nested_schafter_indicator_uses_absolute_target(self):
+        import struct
+        from types import SimpleNamespace
+        from joint_pose import translate as generic
+        from lamp_pose import translate
+        v = bytearray(2048)
+        pointers = {124:200, 240:400, 248:800, 256:1100, 160:1400, 1432:1500}
+        struct.pack_into("<Q", v, 160, 1400)
+        struct.pack_into("<H", v, 308, 4)
+        fragment = SimpleNamespace(v=v, draw=100, ptr=pointers.get)
+        basis = np.eye(4)
+        basis[:2,:2] = [[0,1],[-1,0]]
+        names = ("root", "headlight_hi_r", "indicator_rf", "indicator_rf_glass")
+        bones = [dict(index=i, parent=i-1 if i else None, name=name,
+                      translation=[0]*3, pivot=[0]*3, bind_matrix=basis)
+                 for i,name in enumerate(names)]
+        targets = {names[1]:np.array([0.,.2,0.]), names[2]:np.array([0.,.3,0.])}
+        before = bytes(v)
+        with self.assertRaisesRegex(ValueError, "hierarchy"):
+            generic(fragment, bones, targets)
+        self.assertEqual(v, before)
+        translate(fragment, bones, targets)
+        for i, (local, world) in enumerate(((.2,.2),(.1,.3),(0.,.3)), 1):
+            for offset in (400+80*i+16, 1100+64*i+48):
+                np.testing.assert_allclose(struct.unpack_from("<3f",v,offset), [local,0,0])
+            np.testing.assert_allclose(struct.unpack_from("<3f",v,800+64*i+48), [-world,0,0])
+            np.testing.assert_allclose(struct.unpack_from("<3f",v,1500+48*i+16), [0,world,0])

@@ -3,6 +3,32 @@ import struct
 import mmh3
 from build_startup_mount_fixtures import framed
 
+DONOR_DIGESTS = {
+    "italirsx": "8f69360fa21b4e824068da1f5a438c26d424a47aef5dfdc2113bdd62aeaa7613",
+    "schafter3": "d384f8b494bb19c8c297a758d51f0e8265ac78ab32b92cfce3dccc21d202133b",
+}
+
+def donor_catalog(donor, archive, fallback):
+    """Read bounded, aligned catalog streams from the same title as packs.rpf."""
+    import hashlib, zlib
+    if donor not in DONOR_DIGESTS:
+        return fallback.read_bytes()
+    pos,count={"schafter3":(73902698496,10),"italirsx":(74050953216,6)}[donor]
+    result=bytearray()
+    with archive.with_name("levels.rpf").open("rb") as stream:
+        for _ in range(count):
+            stream.seek(pos)
+            decoder=zlib.decompressobj()
+            chunk=decoder.decompress(stream.read(131072),65537)
+            if not decoder.eof or len(chunk)>65536:
+                raise ValueError("Invalid component stream for "+donor)
+            result.extend(chunk)
+            pos=(stream.tell()-len(decoder.unused_data)+15)&~15
+    if hashlib.sha256(result).hexdigest()!=DONOR_DIGESTS[donor]:
+        raise ValueError("Unexpected component catalog for "+donor)
+    return bytes(result)
+
+
 def identity(s):
     return mmh3.hash64(s.encode("ascii"), signed=False)[0]
 
@@ -12,7 +38,7 @@ def split(data):
     return _linker_pools(data)
 
 
-def _linker_pools(data):
+def _linker_pools(data,small=False):
     end,=struct.unpack_from(">I",data,4)
     if end<240 or data[end:end+4]!=b"LSCH":
         raise ValueError("missing catalog schema")
@@ -20,8 +46,8 @@ def _linker_pools(data):
     if schema_size<8 or end+schema_size>len(data):
         raise ValueError("truncated catalog schema")
     blocks={}
-    pos=240
-    for i in range(1,15):
+    pos=224 if small else 240
+    for i in range(1,14 if small else 15):
         kind,n,tag=struct.unpack_from("<IIQ",data,8+16*(i-1))
         if tag!=0xaaaaaaaaaaaaaaaa or pos+n>end:
             raise ValueError("unsupported block")
@@ -34,11 +60,13 @@ def _add_model(data, pools, model, donor):
     if not model.isascii() or not model.isidentifier() or model.lower()!=model:
         raise ValueError("invalid model")
     b=pools
+    delta=int(donor=="italirsx")
+    def ix(i):return i-delta if i>4 else i
     for i,t in {1:0x06b510a2,3:0xa73568b2,4:0x35113883,7:0x70a06c31,8:7,11:0x4f}.items():
-        if struct.unpack_from("<I",data,8+16*(i-1))[0]!=t:raise ValueError("schema mismatch")
-    count,cap,vec=struct.unpack_from("<IIQ",b[7],40)
-    if count!=cap or vec!=8 or count*8!=len(b[8]):raise ValueError("unexpected catalog root")
-    refs=set(v for v, in struct.iter_unpack("<Q",b[8]))
+        if struct.unpack_from("<I",data,8+16*(ix(i)-1))[0]!=t:raise ValueError("schema mismatch")
+    count,cap,vec=struct.unpack_from("<IIQ",b[ix(7)],40)
+    if count!=cap or vec!=ix(8) or count*8!=len(b[ix(8)]):raise ValueError("unexpected catalog root")
+    refs=set(v for v, in struct.iter_unpack("<Q",b[ix(8)]))
     def clone(i,stride):
         matches=[]
         for off in range(0,len(b[i]),stride):
@@ -61,12 +89,12 @@ def _add_model(data, pools, model, donor):
     entry=b[3][ref>>20:(ref>>20)+24]
     c,n,p=struct.unpack_from("<IIQ",entry,8)
     suffixes=("_hi","_mid","")
-    if (c,n,p&0xfffff)!=(3,3,11) or struct.unpack_from("<3Q",b[11],p>>20)!=tuple(identity(donor+s) for s in suffixes):
+    if (c,n,p&0xfffff)!=(3,3,ix(11)) or struct.unpack_from("<3Q",b[ix(11)],p>>20)!=tuple(identity(donor+s) for s in suffixes):
         raise ValueError("unrecognized fragment sequence")
-    struct.pack_into("<Q",entry,16,add(11,struct.pack("<3Q",*(identity(model+s) for s in suffixes))))
+    struct.pack_into("<Q",entry,16,add(ix(11),struct.pack("<3Q",*(identity(model+s) for s in suffixes))))
     struct.pack_into("<Q",body,24,add(3,entry))
-    add(8,struct.pack("<QQ",add(1,header),add(4,body)))
-    struct.pack_into("<II",b[7],40,count+2,count+2)
+    add(ix(8),struct.pack("<QQ",add(1,header),add(4,body)))
+    struct.pack_into("<II",b[ix(7)],40,count+2,count+2)
     return b
 
 
@@ -90,7 +118,17 @@ def link_info(resource, catalog, model):
 def link_donor_info(resource, catalog, model, donor="phoenix"):
     from hashlib import sha256
     from provider_inputs import PREFIX
-    if len(catalog)==458752:
+    if donor=="italirsx":
+        if sha256(catalog).hexdigest()!=DONOR_DIGESTS[donor]:
+            raise ValueError("Unexpected RSX component catalog")
+        pools,_=_linker_pools(catalog,True)
+    elif donor=="schafter3":
+        if sha256(catalog).hexdigest()!=DONOR_DIGESTS[donor]:
+            raise ValueError("Unexpected Schafter component catalog")
+        pools,_=_linker_pools(catalog)
+    elif donor not in ("phoenix","deviant"):
+        raise ValueError("Unknown component donor")
+    elif len(catalog)==458752:
         if sha256(catalog).hexdigest()!=PREFIX:
             raise ValueError("Unexpected component catalog prefix for build 1.0.2.1")
         pools,_=_linker_pools(catalog)
@@ -100,14 +138,18 @@ def link_donor_info(resource, catalog, model, donor="phoenix"):
 
 
 def _link_info(resource, catalog, pools, model, donor="phoenix"):
-    roots, parts, slots = {"phoenix": (34,22,22), "deviant": (47,18,17)}[donor]
+    roots, parts, slots = {"phoenix": (34,22,22), "deviant": (47,18,17),
+                           "schafter3": (13,135,27), "italirsx": (38,856,20)}[donor]
+    rsx=donor=="italirsx"
+    sedan=donor=="schafter3"
+    refs_pool=4 if rsx else 5
     from late_vehicle_package import directory,system,u
     data=bytearray(resource[16:])
     table=directory(data)
-    if len(table)!=15 or table[4][:2]!=(7,roots*8) or table[8][0]!=0xd25ffb01:
+    if len(table)!=(13 if rsx else 15) or table[refs_pool-1][:2]!=(7,roots*8) or table[7 if rsx else 8][0]!=0xd25ffb01:
         raise ValueError("unexpected vehicle info layout")
-    root=system(table[8][2])
-    if struct.unpack_from("<IIQ",data,root+40)!=(roots,roots,5):
+    root=system(table[7 if rsx else 8][2])
+    if struct.unpack_from("<IIQ",data,root+40)!=(roots,roots,refs_pool):
         raise ValueError("unexpected vehicle info references")
     def append(kind,raw):
         data.extend(bytes(-len(data)%16))
@@ -115,12 +157,13 @@ def _link_info(resource, catalog, pools, model, donor="phoenix"):
         data.extend(raw)
         return len(table)
     def take(row,field,i,n):
+        if rsx and i>4:i-=1
         p,=struct.unpack_from("<Q",row,field)
         off=p>>20
         if p&0xfffff!=i or off+n>len(pools[i]):raise ValueError("bad catalog reference")
         return bytearray(pools[i][off:off+n])
     def redirect(row,field,i,n):
-        kind=u("I",catalog,8+16*(i-1))
+        kind=u("I",catalog,8+16*(i-1-int(rsx and i>4)))
         struct.pack_into("<Q",row,field,append(kind,take(row,field,i,n)))
     header=pools[1][-56:]
     body=pools[4][-176:]
@@ -141,13 +184,14 @@ def _link_info(resource, catalog, pools, model, donor="phoenix"):
     struct.pack_into("<Q",body,56,append(0x5c,groups))
     redirect(body,120,13,parts*16)
     redirect(body,168,14,544)
-    refs=bytes(data[system(table[4][2]):system(table[4][2])+8*roots])
+    refs=bytes(data[system(table[refs_pool-1][2]):system(table[refs_pool-1][2])+8*roots])
     refs+=struct.pack("<QQ",append(0x06b510a2,header),append(0x35113883,body))
     struct.pack_into("<IIQ",data,root+40,roots+2,roots+2,append(7,refs))
     data.extend(bytes(-len(data)%16))
     start=len(data)
     if any(system(p)+n>start for _,n,p in table):
         raise ValueError("directory overlaps pool")
+    if sedan:struct.pack_into("<H",data,78,len(table))
     data.extend(bytes(16*u("H",data,78)))
     struct.pack_into("<Q",data,56,0x50000000+start)
     if len(table)>u("H",data,78):raise ValueError("directory capacity")

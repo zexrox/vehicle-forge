@@ -203,11 +203,11 @@ def validate(p, *, source_only=False):
     if any(any(c in str(p.get(k,"")) for c in "\t\r\n\0") for k in ("name","manufacturer","modelName","variant")):
         raise ValueError("Vehicle names must be single-line text.")
     model=p["model"]
-    if not re.fullmatch("[a-z][a-z0-9_]{1,47}",model) or model in {"con","prn","aux","nul","phoenix","deviant"} or re.fullmatch("(com|lpt)[0-9]",model):
+    if not re.fullmatch("[a-z][a-z0-9_]{1,47}",model) or model in {"con","prn","aux","nul","phoenix","deviant","schafter3","italirsx"} or re.fullmatch("(com|lpt)[0-9]",model):
         raise ValueError("Choose a unique lower-case ID, starting with a letter, 2–48 characters.")
     if not p["name"].strip() or not re.fullmatch(r"\d+\.\d+\.\d+",p["version"]):
         raise ValueError("Provide a display name and version x.y.z")
-    if p["schema"]!=1 or p["template"] not in ("phoenix","deviant"):raise ValueError("Unsupported template or project version")
+    if p["schema"]!=1 or p["template"] not in ("phoenix","deviant","schafter3","italirsx"):raise ValueError("Unsupported template or project version")
     donor=p["template"]
     if p["config"].get("donor","phoenix")!=donor:
         raise ValueError("Project and geometry donors disagree")
@@ -219,6 +219,11 @@ def validate(p, *, source_only=False):
         panels=p["config"].get("panels")
         if not isinstance(panels,dict) or panels.keys()!=JOINTS.keys():
             raise ValueError("Retaining donor windows requires both front doors, hood and trunk")
+    if donor in ("schafter3","italirsx"):
+        if (retain or p["config"].get("panels") or not p["fit"].get("private_handling_info")
+                or p["config"].get("wheel_source")!="native" or p["fit"].get("seat_group_offsets")
+                or p["config"].get("apply_seat_anchors") or p["fit"].get("omit_visuals")):
+            raise ValueError("Select native wheels, fixed body and private handling without seat offsets")
     if donor=="deviant" and (not retain or p["config"].get("wheel_source")!="native"
             or p["fit"].get("private_handling_info") is not True or p["fit"].get("handling_overrides")
             or p["fit"].get("occupant_layout")
@@ -235,7 +240,7 @@ def validate(p, *, source_only=False):
     if type(p["fit"].get("private_handling_info",False)) is not bool:
         raise ValueError("Invalid handling profile mode")
     import handling_catalog
-    handling_catalog.validate(p["fit"].get("handling_overrides",{}),p["fit"].get("private_handling_info",False))
+    handling_catalog.validate(p["fit"].get("handling_overrides",{}),p["fit"].get("private_handling_info",False),donor=donor)
     h=model_hash(model)
     if not source_only or has_index(HOME):
         from reference_data import stock_ids
@@ -349,10 +354,10 @@ def native_build_inputs(donor="phoenix", *, retained=False):
     try:
         paths=environment(HOME, compile_only=True)
         from donor_profiles import require, check_inputs, TIERS
-        if require(donor)=="deviant":
+        if require(donor)!="phoenix":
             ensure_donor(donor)
             paths=environment(HOME, compile_only=True)
-        if donor=="deviant" or retained:
+        if donor!="phoenix" or retained:
             check_inputs(donor,paths["archive"])
         else:
             for suffix in TIERS:

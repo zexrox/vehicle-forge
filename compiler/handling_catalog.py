@@ -65,7 +65,13 @@ FIELDS = {
 }
 
 
-def validate(values,private):
+DONOR_DEFAULTS = {
+    "schafter3": dict(fMass=2250., fSteeringLock=.725, fBrakeForce=.405),
+    "italirsx": dict(fMass=1770., fSteeringLock=.71, fBrakeForce=.515, fEngineInertia=.1),
+}
+
+
+def validate(values,private,*,donor="phoenix"):
     if not isinstance(values,dict) or (values and private is not True):
         raise ValueError("Handling overrides require a private profile")
     for field,value in values.items():
@@ -74,6 +80,10 @@ def validate(values,private):
         low,high=FIELDS[field][-2:]
         if not low<=value<=high:
             raise ValueError(f"{field} must be between {low} and {high}")
+    if donor in DONOR_DEFAULTS:
+        unsupported = sorted(set(values) - DONOR_DEFAULTS[donor].keys())
+        if unsupported:
+            raise ValueError("Unverified handling override for "+donor+": "+", ".join(unsupported))
     return values
 
 
@@ -98,8 +108,13 @@ def extend(stock,names,overrides=None,*,donors=None):
         profile=require(donors.get(name))
         if profile=="deviant" and overrides.get(name):
             raise ValueError("Deviant requires its stock handling settings")
+        expected=set(STRIDES)
+        if profile=="schafter3":
+            expected.remove(20)
+        size=len(expected)
+        defaults=DONOR_DEFAULTS.get(profile)
+        values=validate(overrides.get(name,{}),True,donor=profile)
         donor=keys.index(hash32(profile))*72
-        values=validate(overrides.get(name,{}),True)
         key=hash32(name)
         if not key or key in keys:
             raise ValueError('Handling profile collision: '+name)
@@ -107,10 +122,10 @@ def extend(stock,names,overrides=None,*,donors=None):
         row=profiles[donor:donor+72]
         struct.pack_into('<I',row,8,key)
         n,used,child=struct.unpack_from('<IIQ',row,16)
-        if (n,used,child&0xfffff)!=(8,8,7):
+        if (n,used,child&0xfffff)!=(size,size,7):
             raise ValueError('Unsupported donor handling children')
         struct.pack_into('<Q',row,24,7|(len(refs)<<20))
-        for ref in struct.unpack_from('<8Q',refs,child>>20):
+        for ref in struct.unpack_from(f'<{size}Q',refs,child>>20):
             index,off=ref&0xfffff,ref>>20
             stride=STRIDES[index]
             block=blocks[index]
@@ -138,11 +153,13 @@ def extend(stock,names,overrides=None,*,donors=None):
                             struct.pack_into("<f",pool,axle_start+offset,value)
             for field,value in values.items():
                 target,offset,default,_,_=FIELDS[field]
+                if defaults is not None and index == target:
+                    default = defaults[field]
                 if index==target:
                     if block[start+offset:start+offset+4]!=struct.pack("<f",default):
                         raise ValueError("Unexpected template coefficient for "+field)
                     struct.pack_into("<f",block,start+offset,value)
-        if set(x&0xfffff for x in struct.unpack_from("<8Q",refs,len(refs)-64))!=set(STRIDES):
+        if set(x&0xfffff for x in struct.unpack_from(f"<{size}Q",refs,len(refs)-8*size))!=expected:
             raise ValueError("Incomplete handling child set")
         table.extend(struct.pack('<Q',79|(len(profiles)<<20)))
         profiles.extend(row)

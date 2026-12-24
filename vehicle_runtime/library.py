@@ -59,9 +59,9 @@ def check_build(path):
     from .package_preflight import manifest
     item=manifest(path)
     from donor_profiles import package_profile
-    package_profile(item)
+    donor=package_profile(item)
     import handling_catalog
-    handling_catalog.validate(item.get("handlingOverrides",{}),item.get("privateHandlingInfo",False))
+    handling_catalog.validate(item.get("handlingOverrides",{}),item.get("privateHandlingInfo",False),donor=donor)
     if "labelVersion" in item:
         verified_labels(item)
     model=item["modelId"]

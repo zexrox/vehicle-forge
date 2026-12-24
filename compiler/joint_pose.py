@@ -26,10 +26,12 @@ def translate(fragment, bones, positions, *, allow_child=None):
     for b in bones:
         i, parent, name = b["index"], b["parent"], b["name"]
         if name in positions:
-            if parent is None or parent in offsets:
+            if parent is None or (parent in offsets and (
+                    allow_child is None or not allow_child(bones[parent]["name"], name))):
                 raise ValueError("Unsupported target joint hierarchy")
             delta = positions[name] - np.asarray(b["pivot"])
-            local_delta = delta @ np.linalg.inv(matrix(bones[parent])[:3,:3])
+            # Targets are absolute. A targeted child already inherits its parent's shift.
+            local_delta = (delta - offsets.get(parent, 0)) @ np.linalg.inv(matrix(bones[parent])[:3,:3])
             shift(descriptors+80*i+16,b["translation"],local_delta)
             shift(local+64*i+48,b["translation"],local_delta)
         elif parent in offsets:

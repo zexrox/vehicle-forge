@@ -518,12 +518,13 @@ class Studio(BuildConsole,IdentityEditor,Workspace,QMainWindow):
         cfg=p["config"]
         deviant=p["template"]=="deviant"
         self.template.setCurrentIndex(self.template.findData(p["template"]))
-        self.phoenix_handling.setVisible(not deviant)
-        self.clean_components.setEnabled(not deviant)
-        self.apply_seats.setEnabled(True)
+        phoenix = p["template"] == "phoenix"
+        self.phoenix_handling.setVisible(phoenix)
+        self.clean_components.setEnabled(phoenix)
+        self.apply_seats.setEnabled(phoenix or deviant)
         self.occupant.setEnabled(not deviant)
         for key,box in self.attachments.items():
-            box.setEnabled(not deviant)
+            box.setEnabled(phoenix)
             box.setChecked(key not in p["fit"].get("omit_visuals",[]))
         self.edits.clear()
         self.redos.clear()
@@ -534,7 +535,8 @@ class Studio(BuildConsole,IdentityEditor,Workspace,QMainWindow):
         for key,(spin,default) in self.coefficients.items():
             spin.setValue(p["fit"].get("handling_overrides",{}).get(key,default))
         self.handling.setText("Deviant · Experimental · Private handling with stock settings required"
-                              if deviant else "Template: "+p["template"])
+                              if deviant else "Experimental · Private handling · "+p["template"]
+                              if p["template"]!="phoenix" else "Template: "+p["template"])
         self.brakes.setText("Brake scale: "+str(effective_fit(p).get("brake_scale","inherited")))
 
     def choose_donor(self,*_):
@@ -559,11 +561,14 @@ class Studio(BuildConsole,IdentityEditor,Workspace,QMainWindow):
         if not self.p:raise ValueError("Open or import a project first")
         if self.occupant.currentData():self.p["fit"]["occupant_layout"]=self.occupant.currentData()
         else:self.p["fit"].pop("occupant_layout",None)
-        if self.private_info.isChecked():self.p["fit"]["private_handling_info"]=True
-        else:self.p["fit"].pop("private_handling_info",None)
-        overrides={k:w.value() for k,(w,d) in self.coefficients.items() if w.value()!=d}
-        if self.private_info.isChecked() and overrides:self.p["fit"]["handling_overrides"]=overrides
-        else:self.p["fit"].pop("handling_overrides",None)
+        # Only Phoenix exposes these controls. Hidden spin boxes round and
+        # clamp values, and their defaults belong to a different donor.
+        if self.p["template"]=="phoenix":
+            if self.private_info.isChecked():self.p["fit"]["private_handling_info"]=True
+            else:self.p["fit"].pop("private_handling_info",None)
+            overrides={k:w.value() for k,(w,d) in self.coefficients.items() if w.value()!=d}
+            if self.private_info.isChecked() and overrides:self.p["fit"]["handling_overrides"]=overrides
+            else:self.p["fit"].pop("handling_overrides",None)
         choice=self.vehicleClass.currentData()
         if choice:self.p["fit"]["vehicle_class"]=choice
         else:self.p["fit"].pop("vehicle_class",None)
@@ -863,6 +868,11 @@ class Studio(BuildConsole,IdentityEditor,Workspace,QMainWindow):
         self.view.update()
     def save_file(self,copy=False):
         self.sync()
+        if self.p["template"] in ("schafter3","italirsx"):
+            from handling_catalog import validate
+            fit=self.p["fit"]
+            validate(fit.get("handling_overrides",{}),fit.get("private_handling_info",False),
+                     donor=self.p["template"])
         if not self.path or copy:
             path=QFileDialog.getSaveFileName(self,"Save project",str(project_directory()),"Vehicle (*.vehicle)")[0]
             if not path:return

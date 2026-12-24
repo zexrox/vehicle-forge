@@ -6,14 +6,15 @@ from late_vehicle_package import hash32
 from donor_profiles import PINS, require
 
 def clone(archive, model, profile="phoenix"):
-    offset,size={"phoenix":(190263312,2415),"deviant":(170303504,2406)}[require(profile)]
+    offset,size={"phoenix":(190263312,2415),"deviant":(170303504,2406),
+                 "schafter3":(193450000,2414),"italirsx":(176295952,2418)}[require(profile)]
     with archive.open("rb") as stream:
         stream.seek(offset)
         data=bytearray(zlib.decompress(stream.read(size)))
     if hashlib.sha256(data).hexdigest()!=PINS[profile][4]:
         raise ValueError("Unsupported local donor handlinginfo resource")
     key=hash32(model)
-    if not key or key in (hash32("phoenix"),hash32("deviant")):
+    if not key or key in {hash32(name) for name in PINS}:
         raise ValueError("Reserved handling ID")
     # Two 528-byte groups, 16 controls and sixteen 32-byte slots per group.
     # Single occupied slot. Preserve the linked 0x103 map and all value bytes.
@@ -34,7 +35,7 @@ def clone(archive, model, profile="phoenix"):
 def inspect_private(resource, model, profile="phoenix"):
     """Prove an identity-only clone still has every donor link and secondary byte."""
     key=hash32(model)
-    if not key or key in (hash32("phoenix"),hash32("deviant")):
+    if not key or key in {hash32(name) for name in PINS}:
         raise ValueError("Reserved handling ID")
     data=bytearray(resource[16:])
     if len(data)!=17840 or resource[:16]!=struct.pack("<4s4BII",b"RSC8",3,31,0,0,len(data),3):
