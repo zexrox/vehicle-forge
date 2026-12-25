@@ -1,8 +1,8 @@
 """Build the startup inputs from installed packages, using only local reference data."""
 import struct,zlib,hashlib,shutil
 import xml.etree.ElementTree as ET
+from .core import HOME,load,digest,model_hash,save
 from reference_data import stock_ids, environment, validated_changeset
-from project import HOME,load,digest,model_hash,save
 from pathlib import Path
 from metadata_control import ENTRY,STORED,hash32
 from metadata_append import BASE_SHA,pad_deflate

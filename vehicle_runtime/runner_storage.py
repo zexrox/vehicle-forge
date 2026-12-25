@@ -5,7 +5,7 @@ import tempfile
 import shutil
 from contextlib import ExitStack
 
-from project import digest, load, save
+from .core import digest, load, save
 from .library import ordinary_path
 from . import platform_support, runners
 from .package_storage import scan, copy_verified

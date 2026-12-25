@@ -68,7 +68,7 @@ def supervise(source,view,command,status,overlay=False):
     import time
     from .game_environment import validate_view,validate_overlay
     validate=validate_overlay if overlay else validate_view
-    from project import save
+    from .core import save
     published=False
     try:
         active=guard_job()

@@ -1,5 +1,9 @@
 """Private local installation catalog. Nothing here writes into a game directory."""
-from project import *
+from pathlib import Path
+import re
+import shutil
+import tempfile
+from .core import HOME, digest, display_name, load, model_hash, save
 from .package_storage import installed
 from contextlib import contextmanager
 import stat
@@ -9,6 +13,8 @@ if IS_WINDOWS:
     import msvcrt
 else:
     import fcntl
+
+LIB = HOME/"Installed"  # Part of this module's existing namespace.
 
 def ordinary_path(path, *, missing=False):
     """Reject Windows reparse points along a local package path."""

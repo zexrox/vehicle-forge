@@ -2,10 +2,10 @@
 import hashlib,os,shutil,subprocess,sys,tempfile,zlib
 from contextlib import ExitStack
 from contextvars import ContextVar
+from .core import HOME,load,save
 import workspace_paths
 from pathlib import Path
 from reference_data import stock_ids, environment
-from project import HOME,load,save
 from .library import locked,refresh
 from .startup import compile_set,ENTRY,STORED
 from .platform_support import no_window_flags, require_windows_runner
@@ -130,7 +130,7 @@ if __name__=="__main__":print(stage())
 
 
 def verified_snapshot(provider, index, cfg):
-    from project import digest
+    from .core import digest
     from .library import ordinary_path
     from startup_family import PLATE_POLICY
     if index.get("platePolicy") != PLATE_POLICY:

@@ -153,7 +153,7 @@ def validate(home, target, projects):
 
 def configure(home, target, projects, *, migrate=False):
     """Copy verified package files only. Publish the new mapping last."""
-    from project import save
+    from .core import save
     from . import library
     target = validate(home, target, projects)
     with library.locked():
@@ -237,7 +237,7 @@ def scan(source, relative):
 
 
 def copy_verified(src, dst):
-    from project_library import fingerprint
+    from .core import fingerprint
     with src.open("rb") as inp, dst.open("xb") as out:
         shutil.copyfileobj(inp, out)
     shutil.copystat(src, dst)

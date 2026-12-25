@@ -2,6 +2,7 @@
 
 ## Unreleased · Guided setup, independent storage and experimental Deviant donor
 
+- Studio and the native runtime share their basic helpers through `vehicle_runtime/core.py`. The runtime no longer imports Studio modules. Project files, packages and staging are unchanged.
 - Shared GLB/glTF and GTA V lamp conversion preserves source light colors and channel assignments, qualifies neutral LED regions and improves dedicated DRL and reverse calibration. Full native light-state coverage remains open.
 - Independent add-ons exclude inherited native license plate assemblies during startup, preserving imported plate meshes and stock vehicles. The corrected Enhanced Urus spawned successfully and the unwanted plate was absent in maintainer gameplay validation. Existing packages receive the policy on startup regeneration.
 

@@ -1,6 +1,6 @@
 """Read-only package review shared by compile/install and cross-profile copy."""
 import re
-from project import HOME, load, model_hash
+from .core import HOME, load, model_hash
 from reference_data import stock_ids
 from . import library, runners
 from .package_status import revision

@@ -6,7 +6,7 @@ from pathlib import Path
 from . import runners
 from .library import locked
 from .platform_support import require_windows_runner
-from project import digest, load, save
+from .core import digest, load, save
 
 
 def _copy(source, target, expected):

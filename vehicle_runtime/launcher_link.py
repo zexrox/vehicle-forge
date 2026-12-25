@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 
-from project import ROOT, digest, load
+from .core import ROOT, digest, load
 from . import platform_support, runners
 from .library import ordinary_path
 
@@ -19,7 +19,7 @@ def remember_installation(key, source):
     if not target or target != identity(source) or host == source:
         return
     record = runners.directory(key) / "runner.json"
-    from project import save
+    from .core import save
     save(record, dict(load(record), originalRunner=str(source)))
 
 

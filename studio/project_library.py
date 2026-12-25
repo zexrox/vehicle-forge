@@ -6,6 +6,7 @@ import tempfile
 import stat
 
 from vehicle_runtime import platform_support
+from vehicle_runtime.core import fingerprint
 
 
 def thumbnail_name(file):
@@ -58,11 +59,6 @@ def require(home):
         return validate(path,home)
     except (OSError,ValueError,KeyError) as exc:
         raise ValueError(f"Project library unavailable: {exc}. Reconnect the drive or change Settings > Workspace.") from exc
-
-
-def fingerprint(file):
-    with file.open("rb") as stream:
-        return hashlib.file_digest(stream,"sha256").hexdigest()
 
 
 def migrate(old, new, home):

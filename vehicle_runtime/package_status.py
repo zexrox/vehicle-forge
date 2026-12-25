@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from project import load, save
+from .core import load, save
 
 
 def revision(row):

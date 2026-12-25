@@ -2,8 +2,8 @@
 import hashlib, os, json
 import re
 from pathlib import Path
+from .core import HOME, load, save, digest
 from reference_data import environment
-from project import HOME, load, save, digest
 from . import platform_support
 
 REFERENCE = "reference"

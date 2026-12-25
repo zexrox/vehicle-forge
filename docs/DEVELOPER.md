@@ -8,6 +8,6 @@ Add a synthetic log line to studio/test_release.py. Assert that an event contain
 
 ## Follow one import
 
-Start at studio/project.py and step through new, validate_with_output and export. Geometry parsing is in compiler/glb_geometry.py. An exchange contains vehicle.json and source assets. The runtime validates the compiled package separately. Trace the profile-specific index writer in vehicle_runtime/library.py and session compilation in vehicle_runtime/startup.py. Use [the developer interfaces](API.md) and [architecture](ARCHITECTURE.md) before changing schemas.
+Start at studio/project.py and step through new, validate_with_output and export. Geometry parsing is in compiler/glb_geometry.py. An exchange contains vehicle.json and source assets. The runtime validates the compiled package separately. Trace the profile-specific index writer in vehicle_runtime/library.py and session compilation in vehicle_runtime/startup.py. Helpers shared by Studio and the runtime live in vehicle_runtime/core.py, so vehicle_runtime never imports from studio. Use [the developer interfaces](API.md) and [architecture](ARCHITECTURE.md) before changing schemas.
 
 Reproduce failures with a small synthetic asset and keep logs local. Document each migration and add a negative test for unsupported versions. Submit focused changes using the [contribution checklist](../CONTRIBUTING.md).
