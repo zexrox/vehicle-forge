@@ -2,6 +2,7 @@
 
 ## Unreleased · Guided setup, independent storage and experimental Deviant donor
 
+- Experimental [engine sound](docs/ENGINE_SOUND.md) calculated from engine data, with an optional external player and read-only telemetry. Validated offline only; native engine audio remains open.
 - Shared GLB/glTF and GTA V lamp conversion preserves source light colors and channel assignments, qualifies neutral LED regions and improves dedicated DRL and reverse calibration. Full native light-state coverage remains open.
 - Independent add-ons exclude inherited native license plate assemblies during startup, preserving imported plate meshes and stock vehicles. The corrected Enhanced Urus spawned successfully and the unwanted plate was absent in maintainer gameplay validation. Existing packages receive the policy on startup regeneration.
 

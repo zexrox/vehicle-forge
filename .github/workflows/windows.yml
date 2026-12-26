@@ -79,6 +79,23 @@ jobs:
       - run: cmake --build build/runtime --config Release
       - run: ctest --test-dir build/runtime -C Release --output-on-failure --no-tests=error
 
+  engine-sound:
+    # The telemetry plugin is not built here: its native headers are external inputs that public CI does not have.
+    # docs/ENGINE_SOUND.md describes the local check that covers it.
+    name: Engine sound without telemetry
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - run: "python -m pip install --require-hashes --only-binary=:all: -r studio/windows-py312.lock"
+      - run: cmake -S . -B build/runtime -A x64 -DENGINE_SOUND=ON
+      - run: cmake --build build/runtime --config Release
+      - run: ctest --test-dir build/runtime -C Release --output-on-failure --no-tests=error
+
   progress:
     name: Publish development progress
     needs: [studio, checks]

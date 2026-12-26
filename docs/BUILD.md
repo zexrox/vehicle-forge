@@ -39,6 +39,8 @@ ctest --test-dir build/runtime -C Release --output-on-failure
 
 Check the CMake output for the vehicle_runtime target. Absence of the include directory disables that target. See [local setup](GETTING_STARTED.md).
 
+Add `-DENGINE_SOUND=ON` for the optional [engine sound](ENGINE_SOUND.md) synthesis and its tests.
+
 ## Native build prerequisite checks
 
 The offline editor and source validation do not require Rust, Visual Studio, CMake

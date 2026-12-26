@@ -37,6 +37,11 @@ jobs:
         run: xvfb-run -a python studio/main.py --verify-offline
       - name: Run regressions
         run: xvfb-run -a python tools/regression.py
+      - name: Build and test the engine sound synthesis
+        run: |
+          cmake -S . -B build/runtime -DENGINE_SOUND=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/runtime
+          ctest --test-dir build/runtime --output-on-failure --no-tests=error
       - name: Check patch whitespace
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
