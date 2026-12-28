@@ -144,7 +144,7 @@
           "state": "in_development",
           "native_required": true,
           "evidence": {
-            "summary": "Progressive, topology-aware reduction preserves separate sheets and small sections at greater vertex cost. GPU costs, memory and native transitions remain unmeasured.",
+            "summary": "Progressive reduction preserves separate sheets and restores fully collapsed disconnected trim within a primitive at greater vertex cost. GPU costs, memory and native transitions remain unmeasured.",
             "files": [
               "ROADMAP.md",
               "compiler/complex_drawable.py",
@@ -153,7 +153,8 @@
             ],
             "tests": [
               "tests/test_panels.py::test_lod_keeps_separate_panel_faces_and_tiny_fixed_trim",
-              "tests/test_wheel_shader.py::test_lod_does_not_flatten_a_nonzero_uv_triangle"
+              "tests/test_wheel_shader.py::test_lod_does_not_flatten_a_nonzero_uv_triangle",
+              "tests/test_wheel_shader.py::test_lod_keeps_tiny_trim_in_the_same_primitive_as_a_large_surface"
             ],
             "issues": [
               "#25",

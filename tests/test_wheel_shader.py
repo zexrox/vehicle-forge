@@ -3,6 +3,7 @@ import struct
 import unittest
 
 import numpy as np
+from complex_drawable import reduce_indices
 from meshlet_buffer import encode_meshlets
 from native_preflight import check_meshlet_joints
 from wheel_lod import simplify
@@ -69,6 +70,16 @@ class WheelShader(unittest.TestCase):
         tris = FACES + [i+4 for i in FACES]
         for pivot in [(.747,1.368,.062),(-.747,1.368,.062)]:
             self.assertEqual(simplify(pts+pivot,[(1,0,0)]*8,None,tris,pivot,.08),tris)
+
+    def test_lod_keeps_tiny_trim_in_the_same_primitive_as_a_large_surface(self):
+        points = POINTS + [(0,.2,.2),(0,.201,.2),(0,.2,.201)]
+        indices = FACES + [4,5,6]
+        uv = [(y,z) for _,y,z in points]
+        for pivot in (None, (0,0,0)):
+            for grid in (.025, .08):
+                with self.subTest(pivot=pivot, grid=grid):
+                    reduced, _ = reduce_indices(points, [(1,0,0)]*7, uv, indices, pivot, grid)
+                    self.assertEqual(reduced, indices)
 
     def test_lod_does_not_flatten_a_nonzero_uv_triangle(self):
         pts = [(0,.015625,0),(0,.03125,0),(0,0,1),(0,0,-1)]

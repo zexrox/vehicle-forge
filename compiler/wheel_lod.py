@@ -2,6 +2,20 @@
 import numpy as np
 
 
+def components(original, a, b):
+    remap = original.copy()
+    while True:
+        left, right = remap[a], remap[b]
+        if np.array_equal(left, right):
+            break
+        np.minimum.at(remap, np.maximum(left, right), np.minimum(left, right))
+        remap = remap[remap]
+    while not np.array_equal(remap, remap[remap]):
+        remap = remap[remap]
+
+    return remap
+
+
 def simplify(points, normals, uv, indices, pivot, grid, *, keep_small=True):
     # Work per source primitive. Only an edge in the original topology can
     # join two vertices, so a nearby spoke, split UV or brake is not a target.
@@ -23,17 +37,7 @@ def simplify(points, normals, uv, indices, pivot, grid, *, keep_small=True):
         shared &= side[a] == side[b]
     a, b = a[shared], b[shared]
     original = np.arange(len(points))
-    remap = original.copy()
-    # Find connected components within each cell. Choose a real vertex so
-    # every surviving corner keeps its own UV, normal and other attributes.
-    while True:
-        left, right = remap[a], remap[b]
-        if np.array_equal(left, right):
-            break
-        np.minimum.at(remap, np.maximum(left, right), np.minimum(left, right))
-        remap = remap[remap]
-    while not np.array_equal(remap, remap[remap]):
-        remap = remap[remap]
+    remap = components(original, a, b)
 
     if not wheel:
         # For a body surface, use the actual corner nearest each cluster's
@@ -79,6 +83,14 @@ def simplify(points, normals, uv, indices, pivot, grid, *, keep_small=True):
             # A zero area loses the tangent basis just as a flip changes it.
             bad |= (previous != 0) & (previous * signed_uv(after) <= 0)
         if not bad.any():
+            # A surviving body face can mask a fully collapsed island of trim
+            # in the same primitive. Restore only islands with no faces left.
+            if not keep.all():
+                labels = components(original, faces.ravel(), faces[:, [1, 2, 0]].ravel())
+                islands = labels[faces[:, 0]]
+                lost = ~np.isin(islands, islands[keep])
+                mapped[lost] = faces[lost]
+                keep |= lost
             return mapped[keep].ravel().tolist()
         # A dense body cluster may contain thousands of source vertices.
         # Restore just the offending corners, consistently in every face
